@@ -5,6 +5,10 @@ export type BlockType =
   | "image"
   | "button"
   | "features"
+  | "gallery"
+  | "prices"
+  | "faq"
+  | "video"
   | "form"
   | "spacer"
   | "footer";
@@ -43,6 +47,8 @@ export type Page = {
 
 /** Where a site has been put online before, so the link isn't lost. */
 export type PublishedRecord = {
+  /** What the project or repository is called there. */
+  name?: string;
   url: string;
   repoUrl?: string;
   /** Set for sites hosted here, so they can be updated in place. */

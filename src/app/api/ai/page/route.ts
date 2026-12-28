@@ -1,6 +1,6 @@
 import { jsonError } from "@/lib/publishShared";
 import { AiPageSchema, SYSTEM_PROMPT, aiPageToSite } from "@/lib/aiPage";
-import { checkBudget, recordSpend, visitorKey } from "@/lib/aiBudget";
+import { reserveBudget, settleBudget, visitorKey } from "@/lib/aiBudget";
 
 /**
  * Writes a page from a description, using the Claude Agent SDK.
@@ -35,14 +35,6 @@ export async function POST(request: Request) {
     );
   }
 
-  // Only the public site is rationed: on your own machine it's your own credit
-  // and your own decision.
-  const visitor = visitorKey(request);
-  if (!IS_LOCAL) {
-    const verdict = await checkBudget(visitor);
-    if (!verdict.ok) return jsonError(verdict.reason, 429);
-  }
-
   let body;
   try {
     body = await request.json();
@@ -56,6 +48,14 @@ export async function POST(request: Request) {
     return jsonError(`Keep it under ${MAX_PROMPT} characters.`);
   }
 
+  // Only the public site is rationed: on your own machine it's your own credit
+  // and your own decision.
+  const visitor = visitorKey(request);
+  if (!IS_LOCAL) {
+    const verdict = await reserveBudget(visitor);
+    if (!verdict.ok) return jsonError(verdict.reason, 429);
+  }
+
   let text = "";
   try {
     // Loaded here rather than at the top of the file: it's a few megabytes of
@@ -64,16 +64,17 @@ export async function POST(request: Request) {
     const { query } = await import("@anthropic-ai/claude-agent-sdk");
     const run = query({
       prompt: `${description}\n\nReturn only JSON matching this shape, with no explanation and no code fence:
-{"title": string, "accent": "#rrggbb", "font": one of system|rounded|verdana|tahoma|futura|serif|times|palatino|garamond|mono|courier|impact|comic|brush, "blocks": [{"type": "hero"|"heading"|"text"|"image"|"button"|"features"|"form"|"footer", "heading"?: string, "subheading"?: string, "text"?: string, "buttonText"?: string, "title"?: string, "cards"?: [{"icon": string, "title": string, "body": string}], "alt"?: string, "caption"?: string}]}`,
+{"title": string, "accent": "#rrggbb", "font": one of system|rounded|verdana|tahoma|futura|serif|times|palatino|garamond|mono|courier|impact|comic|brush, "blocks": [{"type": "hero"|"heading"|"text"|"image"|"button"|"features"|"prices"|"faq"|"form"|"footer", "heading"?: string, "subheading"?: string, "text"?: string, "buttonText"?: string, "title"?: string, "cards"?: [{"icon"?: string, "title": string, "body"?: string, "price"?: string}], "alt"?: string, "caption"?: string}]}`,
       options: {
         model: "claude-opus-5",
         systemPrompt: SYSTEM_PROMPT,
         // Nothing to do but write: no file access, no shell, one turn.
-        allowedTools: [],
+        // `tools`, not `allowedTools`: that one only says which run without asking.
+        tools: [],
         maxTurns: 1,
         // A deployed function has no writable home directory, so point the
         // runtime's config at the one place it can write.
-        env: IS_LOCAL ? process.env : { ...process.env, ANTHROPIC_CONFIG_DIR: "/tmp/claude" },
+        env: IS_LOCAL ? process.env : { ...process.env, CLAUDE_CONFIG_DIR: "/tmp/claude" },
         // Don't pick up this project's own settings or CLAUDE.md — they're
         // about building Sitebuilder, not about the site being written.
         settingSources: [],
@@ -82,11 +83,12 @@ export async function POST(request: Request) {
 
     for await (const message of run) {
       if (message.type === "result") {
+        // Before anything else: a run that went wrong was still paid for.
+        if (!IS_LOCAL) await settleBudget(message.total_cost_usd);
         if (message.subtype !== "success") {
           return jsonError("Claude couldn't finish that one. Try describing it differently.", 502);
         }
         text = message.result;
-        if (!IS_LOCAL) await recordSpend(visitor, message.total_cost_usd);
       }
     }
   } catch (error) {

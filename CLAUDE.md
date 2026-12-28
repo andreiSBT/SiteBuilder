@@ -47,7 +47,7 @@ Then `exportHtml(site)` to a file and screenshot it headlessly:
 
 ```
 src/lib/types.ts      Site → Page → Block, Theme, BlockDef, Field
-src/lib/blocks.ts     the nine block types: fields, defaults, toHtml
+src/lib/blocks.ts     the thirteen block types: fields, defaults, toHtml
 src/lib/render.ts     siteCss / exportHtml / previewHtml
 src/lib/sanitize.ts   sanitizeRich — the load-bearing safety boundary
 src/lib/site.ts       migrate, slugs, ids, projectFromHtml
@@ -78,7 +78,7 @@ throws the caret to the start. Edits arriving from the frame skip exactly one re
 selecting a block moves the outline by `postMessage` rather than re-rendering.
 
 **The preview is sandboxed and the app cannot reach into it.** The two halves talk by
-`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:history` and `sb:file` come out, `sb:cmd` goes in.
+`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:history`, `sb:key` and `sb:file` come out, `sb:cmd` goes in.
 `allow-popups` and `allow-modals` are deliberately not granted. Anything that drags must
 bracket itself with `sb:dragging`, or the app will replace the document mid-drag and take
 away the handle the pointer is holding.
@@ -113,6 +113,9 @@ free; anything that bypasses `previewHtml()` loses it.
 sends it to the account. Writing to the list any other way loses the change at the next sync.
 A route that changes an account's data checks `fromHere()` as well as `whoIs()`: published
 pages are served from this host and run whatever script they like.
+
+**A theme goes into a stylesheet, so it goes through `cleanTheme()`**, and anything written into
+a script goes through `inScript()`. Project files come from strangers.
 
 **`migrate()` accepts anything** that was ever written to localStorage or a project file.
 If you change the `Site` shape, teach `migrate` the old shape too; old projects and old

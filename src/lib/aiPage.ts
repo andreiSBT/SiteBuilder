@@ -12,7 +12,7 @@ import type { Block, Page, Site } from "./types";
  * simply left out, which is far more forgiving than a strict union.
  */
 const AiBlock = z.object({
-  type: z.enum(["hero", "heading", "text", "image", "button", "features", "form", "spacer", "footer"]),
+  type: z.enum(["hero", "heading", "text", "image", "button", "features", "gallery", "prices", "faq", "video", "form", "spacer", "footer"]),
   /** Hero: the big line. */
   heading: z.string().optional(),
   /** Hero: the sentence under it. */
@@ -24,7 +24,15 @@ const AiBlock = z.object({
   /** Feature grid: the line above the cards. */
   title: z.string().optional(),
   cards: z
-    .array(z.object({ icon: z.string(), title: z.string(), body: z.string() }))
+    .array(
+      z.object({
+        icon: z.string().default(""),
+        title: z.string(),
+        body: z.string().default(""),
+        /** Price list only. */
+        price: z.string().optional(),
+      })
+    )
     .optional(),
   /** Image: what it shows, so a real picture can be dropped in later. */
   alt: z.string().optional(),
@@ -71,6 +79,27 @@ function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
       rich("heading", item.heading ?? item.text);
       rich("subheading", item.subheading);
       plain("buttonText", item.buttonText);
+      break;
+    case "prices":
+    case "faq":
+      plain("title", item.title ?? item.heading);
+      if (item.cards?.length) {
+        words.items = (trim ? item.cards.slice(0, 20) : item.cards).map((card) =>
+          item.type === "faq"
+            ? { question: richToText(cut(card.title, 200)), body: sanitizeRich(cut(card.body, 1000)) }
+            : {
+                name: richToText(cut(card.title, 200)),
+                detail: richToText(cut(card.body, 300)),
+                price: richToText(cut(card.price ?? "", 40)),
+              }
+        );
+      }
+      break;
+    case "gallery":
+      plain("title", item.title);
+      break;
+    case "video":
+      plain("caption", item.caption);
       break;
     case "form":
       rich("heading", item.heading);
@@ -152,11 +181,12 @@ export function siteToAiPage(site: Site, pageId: string): AiPage {
     for (const key of ["heading", "subheading", "text", "buttonText", "title", "alt", "caption"]) {
       if (typeof p[key] === "string" && p[key]) item[key] = p[key];
     }
-    if (block.type === "features" && Array.isArray(block.props.items)) {
+    if (["features", "prices", "faq"].includes(block.type) && Array.isArray(block.props.items)) {
       item.cards = (block.props.items as Record<string, string>[]).map((card) => ({
         icon: card.icon ?? "",
-        title: card.title ?? "",
-        body: card.body ?? "",
+        title: card.title ?? card.question ?? card.name ?? "",
+        body: card.body ?? card.detail ?? "",
+        ...(block.type === "prices" ? { price: card.price ?? "" } : {}),
       }));
     }
     return item;
@@ -266,6 +296,9 @@ Blocks available, in the order they usually make sense:
 - heading: a section title
 - text: one or more paragraphs; separate paragraphs with a blank line
 - features: a title and 2-4 cards, each with an emoji icon, a short title and a sentence
+- prices: a menu, a price list or opening hours; a title and cards, each with a title, a price
+  (or a time) and optionally a body
+- faq: a title and 2-6 cards, each a question (title) and its answer (body)
 - image: only when a picture would genuinely help; write alt describing what to put there
 - button: a link to press
 - form: a contact form that really sends; a heading, one line under it (text) and a button (buttonText).

@@ -256,6 +256,18 @@ instead of trimming it.
 it's told), the gap between them, text alignment, and four card styles: filled, outlined,
 raised, or no card at all.
 
+**Galleries** — two to four pictures per row, all cropped to one shape so the rows line up.
+
+**Price lists** — a name, a line about it, and a price. The price is just words, so the same
+block does a menu, or opening hours.
+
+**Questions** — each opens to show its answer, with no script: it's a `<details>`. In the
+editor they're always open and aren't really `<details>`, because pressing space in the
+question would shut it on whoever was typing.
+
+**Videos** — a picture that links to the video, not a player. Published pages are sandboxed,
+and the players refuse to run in one. YouTube addresses bring their own picture.
+
 **Spacers** — still a gap, and now optionally a line across it: full width, a short rule in
 the middle, or dotted.
 
@@ -357,6 +369,12 @@ everything that didn't change, so keeping them is cheap.
 - The frame has to listen for the keys as well, since the app never hears a key pressed in it.
 - Boxes that aren't part of the site — the chat, the link address — are marked
   `data-native-undo` and keep the browser's own.
+
+### Other keys
+
+⌘S saves, ⌘D copies the selected block and Delete removes it (or Ctrl). The last two do
+nothing while there's a caret in some text. As with undo, the frame listens too, and passes
+them on as `sb:key`.
 
 ### Your own pictures
 
@@ -578,6 +596,21 @@ become the tags search engines and chat apps read. Left blank, the description i
 first words on the page and the picture is its first picture, since most people will never
 fill them in.
 
+### Taking it down
+
+**Publish** has a *Take down* button beside a Live address. The page is deleted, and stays
+deleted: another browser with the site still open can't bring it back with its next edit,
+because an update to a page that isn't there is refused. Putting it online again gets a new
+address. Addresses on other hosts get *Forget*, which only takes them off the list.
+
+A copy of a site starts out unpublished. Both copies used to think the live page was theirs,
+and whichever was edited last won.
+
+### Publishing over something else
+
+GitHub and Vercel publish into whatever has the name you typed. If there's already a
+repository or project called that, and this site didn't put it there, you're asked first.
+
 ### The address is remembered
 
 Publishing used to show the link once, and closing the dialog lost it. A site now keeps
@@ -742,7 +775,7 @@ Local development uses **the same database** as the live site.
 ## Pages
 
 A site is a list of **pages**, each with its own blocks. Add, rename (double-click),
-reorder (drag) and delete them in the top-left panel.
+reorder (drag), copy and delete them in the top-left panel.
 
 Export is still **one single `.html` file**. Every page becomes a
 `<section class="page" id="slug">`, and a small script shows whichever one matches the
@@ -801,7 +834,7 @@ click-to-select works.
 
 ## Adding a new block type
 
-You only touch `src/lib/blocks.ts` — the editor UI builds itself from what you declare.
+Nearly all of it is in `src/lib/blocks.ts` — the editor UI builds itself from what you declare.
 
 1. Add the name to `BlockType` in `types.ts`.
 2. Add an entry to `BLOCKS`:
@@ -824,6 +857,7 @@ quote: {
 ```
 
 3. Add `"quote"` to `BLOCK_ORDER`, and style `blockquote` in `siteCss()`.
+4. Add it to `AiBlock` and `toWords()` in `aiPage.ts`, or Claude refuses any page with one.
 
 That's it — the palette button, the edit form and the export all appear on their own.
 

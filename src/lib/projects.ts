@@ -82,10 +82,18 @@ export function deleteProject(id: string): void {
   writeAll(readAll().filter((p) => p.id !== id));
 }
 
+/**
+ * A copy starts out unpublished. Otherwise both would think the same live page
+ * was theirs, and editing either would overwrite it.
+ */
+export function copyOf(site: Site): Site {
+  return { ...structuredClone(site), title: `${site.title} copy`, published: undefined };
+}
+
 export function duplicateProject(id: string): string | null {
   const source = getProject(id);
   if (!source) return null;
-  return saveProject(structuredClone(source.site), `${source.name} copy`);
+  return saveProject(copyOf(source.site), `${source.name} copy`);
 }
 
 /** "just now", "5 min ago", "2 days ago" — for the saved-sites list. */

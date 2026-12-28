@@ -75,6 +75,22 @@ export function inlineEditorScript(): string {
     parent.postMessage({ type: "sb:history", redo: key === "y" || e.shiftKey }, "*");
   });
 
+  // The other shortcuts, which the app never hears from in here either. Only
+  // saving makes sense while there's a caret in some text.
+  document.addEventListener("keydown", function (e) {
+    var key = e.key.toLowerCase();
+    var command = e.metaKey || e.ctrlKey;
+    var press = null;
+    if (command && key === "s") press = "save";
+    else if (!fieldOf(e.target)) {
+      if (command && key === "d") press = "duplicate";
+      else if (!command && (key === "delete" || key === "backspace")) press = "delete";
+    }
+    if (!press) return;
+    e.preventDefault();
+    parent.postMessage({ type: "sb:key", press: press }, "*");
+  });
+
   document.addEventListener("paste", function (e) {
     var field = fieldOf(e.target);
     if (!field) return;

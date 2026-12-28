@@ -64,8 +64,16 @@ async function writeUsage(usage: Usage) {
 
 export type BudgetVerdict = { ok: true } | { ok: false; reason: string };
 
-/** Is there room for another one today? */
-export async function checkBudget(visitor: string): Promise<BudgetVerdict> {
+/** Roughly what one costs, held until the real figure is known. */
+const HOLD_USD = 0.05;
+
+/**
+ * Is there room for another one today? If so, it's counted from this moment.
+ *
+ * Counting only what had finished let any number through at once, because none
+ * of them had cost anything yet.
+ */
+export async function reserveBudget(visitor: string): Promise<BudgetVerdict> {
   const usage = await readUsage();
   if (usage.spent >= dailyLimitUsd()) {
     return {
@@ -76,20 +84,28 @@ export async function checkBudget(visitor: string): Promise<BudgetVerdict> {
   if ((usage.visitors[visitor] ?? 0) >= PER_VISITOR_DAILY) {
     return {
       ok: false,
-      reason: `That's ${PER_VISITOR_DAILY} pages today — come back tomorrow, or edit one of the ones you have.`,
+      reason: `That's ${PER_VISITOR_DAILY} goes today — come back tomorrow, or make the change by hand.`,
     };
+  }
+  usage.spent += HOLD_USD;
+  usage.visitors[visitor] = (usage.visitors[visitor] ?? 0) + 1;
+  try {
+    await writeUsage(usage);
+  } catch {
+    // If it can't be counted it can't be capped, and it isn't our money.
+    return { ok: false, reason: "Claude can't be reached just now. Try again in a moment." };
   }
   return { ok: true };
 }
 
-/** Record what a run actually cost. */
-export async function recordSpend(visitor: string, costUsd: number) {
+/** Swap the estimate for what a run actually cost. */
+export async function settleBudget(costUsd: number) {
+  if (!Number.isFinite(costUsd) || costUsd < 0) return;
   try {
     const usage = await readUsage();
-    usage.spent += Number.isFinite(costUsd) && costUsd > 0 ? costUsd : 0.02;
-    usage.visitors[visitor] = (usage.visitors[visitor] ?? 0) + 1;
+    usage.spent = Math.max(0, usage.spent - HOLD_USD + costUsd);
     await writeUsage(usage);
   } catch {
-    // Losing a tally is better than failing a page that already succeeded.
+    // The estimate stands, which is better than failing a page that's written.
   }
 }

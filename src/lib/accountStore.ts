@@ -92,3 +92,9 @@ export async function ownsLive(userId: string, id: string): Promise<boolean> {
   );
   return !!rowCount;
 }
+
+/** A page that's been taken down belongs to nobody. */
+export async function disownLive(id: string) {
+  if (!process.env.DATABASE_URL) return;
+  await getPool().query(`delete from live_sites where id = $1`, [id]);
+}

@@ -48,3 +48,17 @@ export async function updateLiveSite(id: string, html: string): Promise<boolean>
   });
   return response.ok;
 }
+
+/** Take a page down. Throws words to show. */
+export async function removeLiveSite(id: string): Promise<void> {
+  const response = await fetch("/api/site", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, editKey: recallKey(id) }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.error ?? "Couldn't take it down.");
+  }
+  localStorage.removeItem(keyStore(id));
+}

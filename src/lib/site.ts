@@ -1,4 +1,4 @@
-import { DEFAULT_THEME } from "./blocks";
+import { DEFAULT_THEME, cleanTheme } from "./blocks";
 import type { Block, Page, Site } from "./types";
 
 /**
@@ -58,6 +58,13 @@ export function emptySite(): Site {
 }
 
 /**
+ * Solid enough to work with. A type this version has never heard of still counts:
+ * it isn't drawn, but dropping it would lose somebody's work.
+ */
+const isBlock = (b: Block) =>
+  !!b && typeof b.id === "string" && typeof b.type === "string" && !!b.props && typeof b.props === "object";
+
+/**
  * Accept anything that was ever written to localStorage or a project file and
  * return a valid Site. Sites saved before pages existed had a top-level
  * `blocks` array; those become a single "Home" page.
@@ -67,13 +74,15 @@ export function migrate(raw: unknown): Site {
   if (!raw || typeof raw !== "object") return base;
   const r = raw as Record<string, unknown>;
 
-  const theme = { ...base.theme, ...(r.theme as object) };
+  const theme = cleanTheme(r.theme);
   const title = typeof r.title === "string" ? r.title : base.title;
   const nav = typeof r.nav === "boolean" ? r.nav : true;
   // Where it's been published before, if anywhere.
   const published =
     r.published && typeof r.published === "object"
-      ? (r.published as Site["published"])
+      ? (Object.fromEntries(
+          Object.entries(r.published).filter(([, record]) => /^https?:\/\//i.test(record?.url))
+        ) as Site["published"])
       : undefined;
 
   // Left off entirely when missing, so an old project comes through unchanged.
@@ -87,8 +96,12 @@ export function migrate(raw: unknown): Site {
     const pages = (r.pages as Page[]).map((p, i) => ({
       id: typeof p?.id === "string" ? p.id : newId("page"),
       name: typeof p?.name === "string" ? p.name : `Page ${i + 1}`,
-      slug: typeof p?.slug === "string" && p.slug ? p.slug : slugify(p?.name ?? `page-${i + 1}`),
-      blocks: Array.isArray(p?.blocks) ? p.blocks : [],
+      // Made again if it isn't one of ours: it goes into a script in the page.
+      slug:
+        typeof p?.slug === "string" && /^[a-z0-9-]+$/.test(p.slug)
+          ? p.slug
+          : slugify(String(p?.slug || p?.name || `page-${i + 1}`)),
+      blocks: Array.isArray(p?.blocks) ? p.blocks.filter(isBlock) : [],
     }));
     return { title, theme, nav, published, ...about, pages };
   }
@@ -100,7 +113,7 @@ export function migrate(raw: unknown): Site {
       nav,
       published,
       ...about,
-      pages: [{ id: newId("page"), name: "Home", slug: "home", blocks: r.blocks as Block[] }],
+      pages: [{ id: newId("page"), name: "Home", slug: "home", blocks: (r.blocks as Block[]).filter(isBlock) }],
     };
   }
 

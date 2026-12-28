@@ -128,7 +128,8 @@ function DialogShell({
 
   return (
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/60 p-4"
+      // Above everything: any of the other windows can ask a question.
+      className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-900/60 p-4"
       onClick={() => onClose(false)}
       role="dialog"
       aria-modal="true"

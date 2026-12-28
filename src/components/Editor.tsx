@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BLOCKS, BLOCK_ORDER, FONT_OPTIONS, applyBox, newBlock } from "@/lib/blocks";
+import { BLOCKS, BLOCK_ORDER, FONT_OPTIONS, applyBox, blockDef, newBlock } from "@/lib/blocks";
 import { exportHtml, previewHtml } from "@/lib/render";
 import { pageTouched } from "@/lib/history";
 import { uploadImage } from "@/lib/uploadImage";
@@ -9,9 +9,10 @@ import { copyText } from "@/lib/clipboard";
 import { canShareByLink, encodeSiteLink } from "@/lib/shareLink";
 import { recallKey, updateLiveSite } from "@/lib/liveClient";
 import { richToText, sanitizeRich } from "@/lib/sanitize";
-import { emptySite, migrate, newPage, projectFromHtml, uniqueSlug } from "@/lib/site";
+import { emptySite, migrate, newId, newPage, projectFromHtml, uniqueSlug } from "@/lib/site";
 import type { Block, BlockType, Field, Page, Site } from "@/lib/types";
 import {
+  copyOf,
   deleteProject,
   getProject,
   duplicateProject,
@@ -41,7 +42,7 @@ import { Tip } from "./Tooltip";
 import { externalLinkPrompt, isOpenable } from "./LinkPrompt";
 import PreviewOverlay from "./PreviewOverlay";
 import PublishDialog from "./PublishDialog";
-import StartScreen from "./StartScreen";
+import StartScreen, { UnreadBadge } from "./StartScreen";
 
 const STORAGE_KEY = "sitebuilder:site:v1";
 const CURRENT_KEY = "sitebuilder:current-project:v1";
@@ -239,6 +240,14 @@ export default function Editor() {
   }, [site, user, projectId, sync]);
 
   const signIn = async () => {
+    if (account.status === "off") {
+      dialog.alert({
+        title: "Signing in isn't switched on yet",
+        message:
+          "Your sites are saved in this browser, and you can use everything but messages and accounts without it.",
+      });
+      return;
+    }
     if (await account.signIn()) return;
     dialog.alert({
       title: "Couldn't start signing in",
@@ -620,18 +629,18 @@ export default function Editor() {
   };
 
   const duplicateBlock = (id: string) => {
-    let newId = "";
+    let copyId = "";
     updateActivePage((page) => {
       const at = page.blocks.findIndex((b) => b.id === id);
       if (at === -1) return page;
       const source = page.blocks[at];
-      newId = `${source.type}-${Math.random().toString(36).slice(2, 9)}`;
-      const copy: Block = { ...source, id: newId, props: structuredClone(source.props) };
+      copyId = newId(source.type);
+      const copy: Block = { ...source, id: copyId, props: structuredClone(source.props) };
       const next = [...page.blocks];
       next.splice(at + 1, 0, copy);
       return { ...page, blocks: next };
     });
-    if (newId) setSelectedId(newId);
+    if (copyId) setSelectedId(copyId);
   };
 
   const moveBlock = (from: number, to: number) =>
@@ -653,6 +662,24 @@ export default function Editor() {
       setRenamingId(page.id);
       return { ...s, pages: [...s.pages, page] };
     });
+  };
+
+  const duplicatePage = (id: string) => {
+    const at = site.pages.findIndex((p) => p.id === id);
+    if (at === -1) return;
+    const source = site.pages[at];
+    const copy = newPage(
+      `${source.name} copy`,
+      site.pages,
+      source.blocks.map((b) => ({ ...b, id: newId(b.type), props: structuredClone(b.props) }))
+    );
+    setSite((s) => {
+      const pages = [...s.pages];
+      pages.splice(at + 1, 0, copy);
+      return { ...s, pages };
+    });
+    setActivePageId(copy.id);
+    setSelectedId(null);
   };
 
   const renamePage = (id: string, name: string) => {
@@ -769,12 +796,57 @@ export default function Editor() {
     window.setTimeout(() => setSaveState("idle"), 1600);
   };
 
+  // The other shortcuts. Pressed in the preview they arrive as a message, since
+  // a key pressed in there is never heard out here. Set up afresh each time, so
+  // they always act on what's on screen now.
+  const covered =
+    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox;
+  useEffect(() => {
+    const press = (what: unknown) => {
+      if (covered) return;
+      if (what === "save") saveToApp();
+      else if (!selected) return;
+      else if (what === "duplicate") duplicateBlock(selected.id);
+      else if (what === "delete") removeBlock(selected.id);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      const command = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+      if (command && key === "s") {
+        // Even behind a window: nobody wants the browser's "save this page".
+        e.preventDefault();
+        press("save");
+        return;
+      }
+      const typing =
+        e.target instanceof Element &&
+        e.target.closest("input, textarea, [contenteditable], [role=listbox]");
+      if (typing) return;
+      if (command && key === "d") {
+        e.preventDefault();
+        press("duplicate");
+      } else if (!e.metaKey && !e.ctrlKey && (key === "delete" || key === "backspace")) {
+        press("delete");
+      }
+    };
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type !== "sb:key" || e.source !== previewFrame.current?.contentWindow) return;
+      press(e.data.press);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("message", onMessage);
+    };
+  });
+
   const saveCopy = () => {
-    const id = saveProject(structuredClone(site), `${site.title} copy`);
+    const id = saveProject(copyOf(site), `${site.title} copy`);
     if (!id) {
       dialog.alert({
         title: "No room to save",
-        message: "This browser's storage is full. Download a project file instead (⤓).",
+        message: "This browser's storage is full. Download the site as a file instead.",
       });
       return;
     }
@@ -799,9 +871,12 @@ export default function Editor() {
   const removeSaved = async (project: SavedProject) => {
     const ok = await dialog.confirm({
       title: `Delete "${project.name}"?`,
-      message: project.synced
-        ? "It goes from your account too, on every computer. This can't be undone."
-        : "This can't be undone.",
+      message:
+        (project.synced ? "It goes from your account too, on every computer. " : "") +
+        (project.site.published?.live?.id
+          ? "The page you put online stays up: to take it down, open the site and press Publish first. "
+          : "") +
+        "This can't be undone.",
       confirmLabel: "Delete site",
       danger: true,
     });
@@ -1101,7 +1176,17 @@ export default function Editor() {
             onDeleteSaved={removeSaved}
             onDuplicateSaved={copySaved}
             onOpenFile={() => fileInput.current?.click()}
-            account={account.available ? { user, onSignIn: signIn, onShow: () => setShowAccount(true) } : null}
+            account={
+              account.status === "asking"
+                ? null
+                : {
+                    user,
+                    onSignIn: signIn,
+                    onShow: () => setShowAccount(true),
+                    unread: inbox.unread,
+                    onMessages: () => setShowInbox(true),
+                  }
+            }
             onCancel={isFirstRun ? undefined : () => setShowStart(false)}
           />
         )}
@@ -1164,6 +1249,13 @@ export default function Editor() {
                 published: { ...s.published, [where]: { ...record, at: Date.now() } },
               }))
             }
+            onGone={(where) =>
+              setSite((s) => {
+                const left = { ...s.published };
+                delete left[where];
+                return { ...s, published: left };
+              })
+            }
             onClose={() => setShowPublish(false)}
           />
         )}
@@ -1177,7 +1269,7 @@ export default function Editor() {
         )}
 
         {/* Toolbar */}
-        <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
+        <header className="flex items-center gap-3 whitespace-nowrap border-b border-slate-200 bg-white px-4 py-2.5">
           <div className="flex items-center gap-2 font-semibold">
             <Logo size={26} />
             <span className="hidden sm:inline">Sitebuilder</span>
@@ -1187,11 +1279,11 @@ export default function Editor() {
             autoComplete="off"
             value={site.title}
             onChange={(e) => setSite((s) => ({ ...s, title: e.target.value }))}
-            className="ml-2 w-48 rounded-md border border-transparent px-2 py-1 text-sm font-medium hover:border-slate-200 focus:border-indigo-500 focus:outline-none"
+            className="ml-2 w-24 rounded-md xl:w-48 border border-transparent px-2 py-1 text-sm font-medium hover:border-slate-200 focus:border-indigo-500 focus:outline-none"
             aria-label="Site title"
           />
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <ToolbarIcon title="Undo" disabled={!undoTo} onClick={() => step(false)}>
               <TurnArrow />
             </ToolbarIcon>
@@ -1230,8 +1322,8 @@ export default function Editor() {
             <Tip
               label={
                 projectId
-                  ? "Saved in the app, and keeping itself up to date"
-                  : "Save this site inside the app"
+                  ? "Saved in the app, and keeping itself up to date (⌘S)"
+                  : "Save this site inside the app (⌘S)"
               }
             >
               <button
@@ -1263,14 +1355,10 @@ export default function Editor() {
             {user && (
               <ToolbarBtn onClick={() => setShowInbox(true)}>
                 Messages
-                {inbox.unread > 0 && (
-                  <span className="ml-1.5 rounded-full bg-indigo-600 px-1.5 py-px text-[10px] font-semibold text-white">
-                    {inbox.unread}
-                  </span>
-                )}
+                <UnreadBadge count={inbox.unread} />
               </ToolbarBtn>
             )}
-            {account.available &&
+            {account.status !== "asking" &&
               (user ? (
                 <Tip label={account.syncError ?? `Signed in as ${user.email}`}>
                   <button
@@ -1354,6 +1442,15 @@ export default function Editor() {
                             }}
                           >
                             ✎
+                          </IconBtn>
+                          <IconBtn
+                            title="Duplicate page"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              duplicatePage(page.id);
+                            }}
+                          >
+                            ⧉
                           </IconBtn>
                           {site.pages.length > 1 && (
                             <IconBtn
@@ -1439,7 +1536,7 @@ export default function Editor() {
                     } ${dragIndex === i ? "opacity-40" : ""}`}
                   >
                     <span className="text-slate-400">⋮⋮</span>
-                    <span className="text-indigo-600">{BLOCKS[block.type].icon}</span>
+                    <span className="text-indigo-600">{blockDef(block.type).icon}</span>
                     <span className="flex-1 truncate font-medium">{blockLabel(block)}</span>
                     <span className="hidden gap-0.5 group-hover:flex">
                       <IconBtn
@@ -1562,8 +1659,8 @@ export default function Editor() {
                       hunting in the page list to move or delete it. */}
                   <div className="mb-3 border-b border-slate-100 pb-2.5">
                     <div className="flex items-center gap-2">
-                      <span className="text-indigo-600">{BLOCKS[selected.type].icon}</span>
-                      <span className="text-sm font-semibold">{BLOCKS[selected.type].name}</span>
+                      <span className="text-indigo-600">{blockDef(selected.type).icon}</span>
+                      <span className="text-sm font-semibold">{blockDef(selected.type).name}</span>
                     </div>
                     <div className="mt-2 flex gap-1">
                       <ActionBtn
@@ -1580,10 +1677,10 @@ export default function Editor() {
                       >
                         ↓ Down
                       </ActionBtn>
-                      <ActionBtn title="Duplicate" onClick={() => duplicateBlock(selected.id)}>
+                      <ActionBtn title="Duplicate (⌘D)" onClick={() => duplicateBlock(selected.id)}>
                         ⧉ Copy
                       </ActionBtn>
-                      <ActionBtn danger title="Delete" onClick={() => removeBlock(selected.id)}>
+                      <ActionBtn danger title="Delete (⌫)" onClick={() => removeBlock(selected.id)}>
                         ✕ Delete
                       </ActionBtn>
                     </div>
@@ -1599,7 +1696,7 @@ export default function Editor() {
                     />
                   )}
                   <FieldList
-                    fields={BLOCKS[selected.type].fields}
+                    fields={blockDef(selected.type).fields}
                     values={selected.props}
                     onChange={updateProp}
                   />
@@ -1763,9 +1860,9 @@ function FormStatus({
 
 function blockLabel(block: Block): string {
   const p = block.props;
-  const text = richToText(p.heading ?? p.text ?? p.title ?? p.alt ?? "");
+  const text = richToText(p.heading ?? p.text ?? p.title ?? p.caption ?? p.alt ?? "");
   const trimmed = text.split("\n")[0].slice(0, 20);
-  return trimmed || BLOCKS[block.type].name;
+  return trimmed || blockDef(block.type).name;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

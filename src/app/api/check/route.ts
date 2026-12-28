@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 /**
  * Is a published page actually reachable?
@@ -13,17 +13,28 @@ import { isIP } from "node:net";
  * http(s) only, and redirects are not followed.
  */
 
-/** Addresses that belong to a private network, or to the machine itself. */
-function isPrivateAddress(ip: string): boolean {
-  if (ip.startsWith("127.") || ip === "::1" || ip === "0.0.0.0") return true;
-  if (ip.startsWith("10.") || ip.startsWith("192.168.")) return true;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return true;
+/**
+ * Everywhere that isn't the public internet. Node's own list rather than string
+ * comparisons, because one address has many spellings: `::ffff:7f00:1` is
+ * 127.0.0.1, and used to get through.
+ */
+const NOT_PUBLIC = new BlockList();
+for (const [net, bits] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
   // Link-local, including the cloud metadata address.
-  if (ip.startsWith("169.254.") || ip.toLowerCase().startsWith("fe80:")) return true;
-  // IPv6 unique-local.
-  if (/^f[cd][0-9a-f]{2}:/i.test(ip)) return true;
-  return false;
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15],
+  ["224.0.0.0", 4], ["240.0.0.0", 4],
+] as const) {
+  NOT_PUBLIC.addSubnet(net, bits, "ipv4");
 }
+for (const [net, bits] of [
+  ["::", 127], ["64:ff9b::", 96], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+] as const) {
+  NOT_PUBLIC.addSubnet(net, bits, "ipv6");
+}
+
+const isPrivateAddress = (ip: string) => NOT_PUBLIC.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");
 
 async function isPublicHost(hostname: string): Promise<boolean> {
   const bare = hostname.replace(/^\[|\]$/g, "");

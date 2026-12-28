@@ -1,4 +1,5 @@
-import { put } from "@vercel/blob";
+import { BlobNotFoundError, del, head, put } from "@vercel/blob";
+import { disownLive } from "@/lib/accountStore";
 import { jsonError } from "@/lib/publishShared";
 import { VALID_ID, editKeyFor, keyMatches, newSiteId, sitePath } from "@/lib/liveSite";
 
@@ -55,24 +56,56 @@ export async function POST(request: Request) {
   });
 }
 
+/** Prove who made it, or say why not. */
+function refuse(body: Body): Response | null {
+  if (typeof body.id !== "string" || !VALID_ID.test(body.id)) {
+    return jsonError("That isn't an address made here.");
+  }
+  return keyMatches(body.id, body.editKey)
+    ? null
+    : jsonError("Only the person who made this page can change it.", 403);
+}
+
 /** Replace the page at an address you already made. */
 export async function PUT(request: Request) {
   const body = await readBody(request);
   if (!body) return jsonError("That request didn't make sense.");
 
-  const id = typeof body.id === "string" ? body.id : "";
-  if (!VALID_ID.test(id)) return jsonError("That isn't an address made here.");
-  if (!keyMatches(id, body.editKey)) {
-    return jsonError("Only the person who made this page can change it.", 403);
-  }
+  const refused = refuse(body);
+  if (refused) return refused;
+  const id = body.id!;
 
   const html = checkHtml(body.html);
   if (!html) return jsonError("There's nothing to publish, or it's too big.");
 
+  try {
+    // One that's been taken down stays down. Another browser with the site open
+    // would otherwise put it straight back with its next edit.
+    await head(sitePath(id));
+  } catch (error) {
+    return error instanceof BlobNotFoundError
+      ? jsonError("That page has been taken down.", 410)
+      : jsonError("Couldn't save the page. Try again in a moment.", 502);
+  }
   try {
     await store(id, html);
   } catch {
     return jsonError("Couldn't save the page. Try again in a moment.", 502);
   }
   return Response.json({ ok: true, url: new URL(`/site/${id}`, request.url).toString() });
+}
+
+/** Take a page down. Its address answers "nothing here" from then on. */
+export async function DELETE(request: Request) {
+  const body = await readBody(request);
+  if (!body) return jsonError("That request didn't make sense.");
+  const refused = refuse(body);
+  if (refused) return refused;
+  try {
+    await del(sitePath(body.id!));
+    await disownLive(body.id!);
+  } catch {
+    return jsonError("Couldn't take it down. Try again in a moment.", 502);
+  }
+  return Response.json({ ok: true });
 }

@@ -1,6 +1,6 @@
 import { jsonError } from "@/lib/publishShared";
 import { AiPageSchema, EDIT_PROMPT } from "@/lib/aiPage";
-import { checkBudget, recordSpend, visitorKey } from "@/lib/aiBudget";
+import { reserveBudget, settleBudget, visitorKey } from "@/lib/aiBudget";
 
 /**
  * Change the page someone is looking at.
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
 
   const visitor = visitorKey(request);
   if (!IS_LOCAL) {
-    const verdict = await checkBudget(visitor);
+    const verdict = await reserveBudget(visitor);
     if (!verdict.ok) return jsonError(verdict.reason, 429);
   }
 
@@ -56,22 +56,24 @@ export async function POST(request: Request) {
       options: {
         model: "claude-opus-5",
         systemPrompt: EDIT_PROMPT,
-        allowedTools: [],
+        // `tools`, not `allowedTools`: that one only says which run without asking.
+        tools: [],
         maxTurns: 1,
         // A deployed function has no writable home directory, so point the
         // runtime's config at the one place it can write.
-        env: IS_LOCAL ? process.env : { ...process.env, ANTHROPIC_CONFIG_DIR: "/tmp/claude" },
+        env: IS_LOCAL ? process.env : { ...process.env, CLAUDE_CONFIG_DIR: "/tmp/claude" },
         settingSources: [],
       },
     });
 
     for await (const message of run) {
       if (message.type === "result") {
+        // Before anything else: a run that went wrong was still paid for.
+        if (!IS_LOCAL) await settleBudget(message.total_cost_usd);
         if (message.subtype !== "success") {
           return jsonError("Claude couldn't do that one. Try saying it differently.", 502);
         }
         text = message.result;
-        if (!IS_LOCAL) await recordSpend(visitor, message.total_cost_usd);
       }
     }
   } catch (error) {

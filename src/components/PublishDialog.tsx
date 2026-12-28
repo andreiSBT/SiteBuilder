@@ -6,10 +6,12 @@ import { normalizeUrl } from "@/lib/blocks";
 import { projectSlug } from "@/lib/publishShared";
 import { copyText as copy } from "@/lib/clipboard";
 import { canShareByLink, encodeSiteLink } from "@/lib/shareLink";
-import { createLiveSite } from "@/lib/liveClient";
+import { createLiveSite, recallKey, removeLiveSite } from "@/lib/liveClient";
 import { timeAgo } from "@/lib/projects";
 import type { Site } from "@/lib/types";
 import { exportHtml } from "@/lib/render";
+import { useDialog } from "./Dialogs";
+import { Tip } from "./Tooltip";
 
 type Host = "live" | "link" | "vercel" | "github";
 
@@ -85,13 +87,16 @@ export default function PublishDialog({
   site,
   warning,
   onPublished,
+  onGone,
   onClose,
 }: {
   site: Site;
   /** Something that won't work once it's online. */
   warning: string | null;
   /** Remembers the address, so it isn't lost when this closes. */
-  onPublished: (host: string, record: { url: string; repoUrl?: string; id?: string }) => void;
+  onPublished: (host: string, record: { url: string; repoUrl?: string; id?: string; name?: string }) => void;
+  /** Forgets one, because it's been taken down or isn't wanted here. */
+  onGone: (host: string) => void;
   onClose: () => void;
 }) {
   const [host, setHost] = useState<Host>("live");
@@ -104,6 +109,7 @@ export default function PublishDialog({
   const [copied, setCopied] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [ownAddress, setOwnAddress] = useState("");
+  const dialog = useDialog();
   const switchHost = (next: Host) => {
     setHost(next);
     setShareLink(null);
@@ -113,7 +119,7 @@ export default function PublishDialog({
     setError(null);
   };
 
-  const publish = async () => {
+  const publish = async (replace = site.published?.[host]?.name === name) => {
     setBusy(true);
     setError(null);
     setResult(null);
@@ -121,15 +127,26 @@ export default function PublishDialog({
       const response = await fetch(`/api/publish/${host}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, name, html: exportHtml(site, { embedProject: true }) }),
+        body: JSON.stringify({ token, name, replace, html: exportHtml(site, { embedProject: true }) }),
       });
       const data = await response.json();
+      if (data?.exists && !replace) {
+        // Not one this site is known to have made, so it could be anything.
+        const ok = await dialog.confirm({
+          title: `Replace what's in "${name}"?`,
+          message: `${data.error} Publishing puts this site in its place. To keep it, cancel and choose another name.`,
+          confirmLabel: "Replace it",
+          danger: true,
+        });
+        if (ok) await publish(true);
+        return;
+      }
       if (!response.ok) {
         setError(data?.error ?? "That didn't work.");
         return;
       }
       setResult(data as Result);
-      onPublished(host, { url: data.url, repoUrl: data.repoUrl });
+      onPublished(host, { url: data.url, repoUrl: data.repoUrl, name });
       try {
         if (remember) localStorage.setItem(TOKEN_KEY(host), token);
         else localStorage.removeItem(TOKEN_KEY(host));
@@ -174,6 +191,35 @@ export default function PublishDialog({
       onPublished("live", { url: live.url, id: live.id });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't put it online.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Up already, and this browser can change it. A second one would be stray. */
+  const liveId = site.published?.live?.id;
+  const isLive = !!liveId && !!recallKey(liveId);
+
+  const takeDown = async () => {
+    if (!liveId) return;
+    const ok = await dialog.confirm({
+      title: "Take this page down?",
+      message:
+        "The link stops working for everyone. You can put the site online again, but at a new address.",
+      confirmLabel: "Take it down",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await removeLiveSite(liveId);
+      setResult(null);
+      onGone("live");
+    } catch (e) {
+      setHost("live");
+      setResult(null);
+      setError(e instanceof Error ? e.message : "Couldn't take it down.");
     } finally {
       setBusy(false);
     }
@@ -256,6 +302,24 @@ export default function PublishDialog({
                   >
                     Copy
                   </button>
+                  {where === "live" && isLive ? (
+                    <button
+                      onClick={takeDown}
+                      disabled={busy}
+                      className="shrink-0 rounded border border-rose-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                    >
+                      Take down
+                    </button>
+                  ) : (
+                    <Tip label="Only takes it off this list. The page itself stays up.">
+                      <button
+                        onClick={() => onGone(where)}
+                        className="shrink-0 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        Forget
+                      </button>
+                    </Tip>
+                  )}
                 </div>
               ))}
             </div>
@@ -301,9 +365,9 @@ export default function PublishDialog({
           ) : (
             <div className="mt-4">
               <p className="text-xs leading-relaxed text-slate-600">
-                One button. Your page gets a short address on this site, and stays at that
-                same address — so a link you&apos;ve already sent keeps working, and shows
-                your latest version.
+                {isLive
+                  ? "It's online already, and changes a moment after you do. There's nothing to press."
+                  : "One button. Your page gets a short address on this site, and stays at that same address — so a link you've already sent keeps working, and shows your latest version."}
               </p>
               {error && (
                 <p className="mt-3 rounded-md bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-700">
@@ -315,15 +379,17 @@ export default function PublishDialog({
                   onClick={onClose}
                   className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
                 >
-                  Cancel
+                  {isLive ? "Close" : "Cancel"}
                 </button>
-                <button
-                  onClick={publishLive}
-                  disabled={busy}
-                  className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
-                >
-                  {busy ? "Putting it online…" : "Put it online"}
-                </button>
+                {!isLive && (
+                  <button
+                    onClick={publishLive}
+                    disabled={busy}
+                    className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
+                  >
+                    {busy ? "Putting it online…" : "Put it online"}
+                  </button>
+                )}
               </div>
             </div>
           )
@@ -451,7 +517,7 @@ export default function PublishDialog({
                 Cancel
               </button>
               <button
-                onClick={publish}
+                onClick={() => publish()}
                 disabled={busy || !token.trim() || !name}
                 className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
               >

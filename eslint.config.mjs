@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Other copies of this repository, with their own builds inside.
+    ".claude/**",
   ]),
 ]);
 

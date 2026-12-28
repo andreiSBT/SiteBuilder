@@ -1,4 +1,4 @@
-import { jsonError, readRequest } from "@/lib/publishShared";
+import { alreadyThere, jsonError, readRequest } from "@/lib/publishShared";
 
 const API = "https://api.github.com";
 
@@ -78,6 +78,12 @@ export async function POST(request: Request) {
     return jsonError(githubMessage(created.data, "Couldn't create the repository."), created.status);
   }
   const reusedExisting = created.status === 422;
+  if (reusedExisting && body.replace !== true) {
+    return alreadyThere(`A repository called "${repo}"`);
+  }
+  // An older repository may not call its main branch "main".
+  const details = reusedExisting ? await github({ path: `/repos/${owner}/${repo}`, token }) : created;
+  const branch = (details.data as { default_branch?: string })?.default_branch ?? "main";
 
   // A freshly created repo can take a moment before its contents API answers.
   if (!reusedExisting) await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -111,7 +117,7 @@ export async function POST(request: Request) {
     path: `/repos/${owner}/${repo}/pages`,
     method: "POST",
     token,
-    body: { source: { branch: "main", path: "/" } },
+    body: { source: { branch, path: "/" } },
   });
   const pagesOk = pages.ok || pages.status === 409;
 

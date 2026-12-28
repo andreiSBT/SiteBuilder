@@ -20,11 +20,13 @@ type Props = {
   onOpenFile: () => void;
   /** Only offered when there's existing work to go back to. */
   onCancel?: () => void;
-  /** Left out where signing in isn't switched on. */
+  /** Left out until we know whether anyone is signed in. */
   account: {
     user: { email: string } | null;
     onSignIn: () => void;
     onShow: () => void;
+    unread: number;
+    onMessages: () => void;
   } | null;
 };
 
@@ -41,7 +43,7 @@ export default function StartScreen({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-100">
       <div className="mx-auto max-w-5xl px-6 py-12">
-        <header className="mb-8 flex items-end justify-between gap-4">
+        <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight text-slate-900">
               <Logo size={34} />
@@ -52,6 +54,15 @@ export default function StartScreen({
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
+            {account?.user && (
+              <button
+                onClick={account.onMessages}
+                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+              >
+                Messages
+                <UnreadBadge count={account.unread} />
+              </button>
+            )}
             {account && (
               <button
                 onClick={account.user ? account.onShow : account.onSignIn}
@@ -139,6 +150,16 @@ export default function StartScreen({
   );
 }
 
+/** How many messages nobody has read yet. */
+export function UnreadBadge({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span className="ml-1.5 rounded-full bg-indigo-600 px-1.5 py-px text-[10px] font-semibold text-white">
+      {count}
+    </span>
+  );
+}
+
 function pageSummary(site: Site): string {
   const n = site.pages.length;
   return `${n} page${n === 1 ? "" : "s"}`;
@@ -180,7 +201,7 @@ function SiteCard({
       </button>
 
       {actions && (
-        <div className="absolute right-2 top-2 hidden gap-1 rounded-md bg-white/90 p-1 shadow-sm backdrop-blur group-hover:flex">
+        <div className="absolute right-2 top-2 hidden gap-1 rounded-md bg-white/90 p-1 shadow-sm backdrop-blur group-focus-within:flex group-hover:flex">
           {actions}
         </div>
       )}

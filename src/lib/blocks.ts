@@ -225,6 +225,26 @@ function boxAttrs(p: BlockProps, prefix: string, o?: RenderOpts): string {
  * The classes for one button. The hero has a button too, so this lives outside
  * both blocks — a hero button takes the defaults and reads them from nothing.
  */
+/** The cards, rows or pictures in a list field, whatever state it's in. */
+const listOf = (value: unknown) =>
+  Array.isArray(value) ? (value as Record<string, unknown>[]).filter(Boolean) : [];
+
+/** The optional line above a list of things. */
+const titleHtml = (p: BlockProps, o?: RenderOpts) =>
+  p.title ? `<h2${edit(o, "title", "plain")}>${esc(p.title)}</h2>` : "";
+
+/**
+ * Where a pasted video address leads, and its picture.
+ *
+ * A link with a picture rather than a player: published pages are sandboxed, and
+ * the players refuse to run in one. It also means no video site hears about a
+ * visitor who doesn't press it.
+ */
+function videoPicture(url: string): string {
+  const id = /(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i.exec(url)?.[1];
+  return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : "";
+}
+
 /** What each picture shape actually means, as a CSS aspect ratio. */
 const RATIOS: Record<string, string> = {
   wide: "16 / 9",
@@ -562,14 +582,14 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
         { icon: "🔧", title: "Simple", body: "No setup, no config files." },
       ],
     }),
-    toHtml: (p) => {
-      const items = Array.isArray(p.items) ? (p.items as Record<string, unknown>[]) : [];
+    toHtml: (p, _theme, o) => {
+      const items = listOf(p.items);
       const cards = items
         .map(
-          (item) => `<div class="card">
+          (item, i) => `<div class="card">
           ${item.icon ? `<div class="card__icon">${esc(item.icon)}</div>` : ""}
-          <h3>${richToHtml(item.title)}</h3>
-          <p>${richToHtml(item.body)}</p>
+          <h3${edit(o, `items.${i}.title`)}>${richToHtml(item.title)}</h3>
+          <p${edit(o, `items.${i}.body`)}>${richToHtml(item.body)}</p>
         </div>`
         )
         .join("\n        ");
@@ -579,10 +599,209 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       const gap = Number.isFinite(g) ? Math.min(48, Math.max(0, g)) : 16;
       const align = choice(p.align, ["left", "center", "right"], "left");
       return `<section class="block cards--${esc(style)}" style="text-align:${esc(align)}">
-      ${p.title ? `<h2>${esc(p.title)}</h2>` : ""}
+      ${titleHtml(p, o)}
       <div class="grid${modifier("grid", columns, "auto")}" style="gap:${gap}px">
         ${cards}
       </div>
+    </section>`;
+    },
+  },
+
+  gallery: {
+    type: "gallery",
+    name: "Gallery",
+    icon: "▦",
+    description: "Several pictures side by side",
+    fields: [
+      { key: "title", label: "Section title", type: "text" },
+      {
+        key: "items",
+        label: "Pictures",
+        type: "list",
+        addLabel: "Add picture",
+        itemFields: [
+          { key: "src", label: "Picture", type: "image" },
+          { key: "alt", label: "Description (for screen readers)", type: "text" },
+        ],
+        newItem: () => ({ src: "", alt: "" }),
+      },
+      {
+        key: "columns",
+        label: "Pictures per row",
+        type: "select",
+        options: [
+          { value: "2", label: "Two" },
+          { value: "3", label: "Three" },
+          { value: "4", label: "Four" },
+        ],
+      },
+      {
+        key: "shape",
+        label: "Shape",
+        type: "select",
+        options: [
+          { value: "square", label: "Square" },
+          { value: "photo", label: "Photo (4:3)" },
+          { value: "tall", label: "Tall (3:4)" },
+        ],
+      },
+      { key: "gap", label: "Space between (px)", type: "number", min: 0, max: 48, step: 4 },
+    ],
+    defaults: () => ({
+      title: "",
+      columns: "3",
+      shape: "square",
+      gap: 12,
+      items: ["one", "two", "three"].map((seed) => ({
+        src: `https://picsum.photos/seed/${seed}/800/800`,
+        alt: "",
+      })),
+    }),
+    toHtml: (p, _theme, o) => {
+      const shape = choice(p.shape, ["square", "photo", "tall"], "square");
+      const columns = choice(p.columns, ["2", "3", "4"], "3");
+      const g = Number(p.gap);
+      const gap = Number.isFinite(g) ? Math.min(48, Math.max(0, g)) : 12;
+      const pictures = listOf(p.items)
+        // One without a picture yet is only worth showing to whoever's adding it.
+        .filter((item) => item.src || o?.edit)
+        .map((item) =>
+          item.src
+            ? `<img src="${escUrl(item.src)}" alt="${esc(item.alt)}" loading="lazy" style="aspect-ratio:${RATIOS[shape]}">`
+            : `<div class="gallery__empty" style="aspect-ratio:${RATIOS[shape]}">No picture yet</div>`
+        )
+        .join("\n        ");
+      return `<section class="block">
+      ${titleHtml(p, o)}
+      <div class="gallery gallery--${columns}" style="gap:${gap}px">
+        ${pictures}
+      </div>
+    </section>`;
+    },
+  },
+
+  prices: {
+    type: "prices",
+    name: "Price list",
+    icon: "≡",
+    description: "A menu, prices, or opening hours",
+    fields: [
+      { key: "title", label: "Section title", type: "text" },
+      {
+        key: "items",
+        label: "Lines",
+        type: "list",
+        addLabel: "Add line",
+        itemFields: [
+          { key: "name", label: "What", type: "text" },
+          { key: "detail", label: "A little more about it", type: "text" },
+          { key: "price", label: "Price, or time", type: "text" },
+        ],
+        newItem: () => ({ name: "Something else", detail: "", price: "" }),
+      },
+    ],
+    defaults: () => ({
+      title: "Prices",
+      items: [
+        { name: "The usual", detail: "What most people come for", price: "€12" },
+        { name: "The big one", detail: "", price: "€20" },
+        { name: "The works", detail: "Everything, with extras", price: "€35" },
+      ],
+    }),
+    toHtml: (p, _theme, o) => {
+      const rows = listOf(p.items)
+        .map(
+          (item, i) => `<li>
+          <div><span class="prices__name"${edit(o, `items.${i}.name`, "plain")}>${esc(item.name)}</span>${
+            item.detail
+              ? `<span class="prices__detail"${edit(o, `items.${i}.detail`, "plain")}>${esc(item.detail)}</span>`
+              : ""
+          }</div>
+          <span class="prices__price"${edit(o, `items.${i}.price`, "plain")}>${esc(item.price)}</span>
+        </li>`
+        )
+        .join("\n        ");
+      return `<section class="block">
+      ${titleHtml(p, o)}
+      <ul class="prices">
+        ${rows}
+      </ul>
+    </section>`;
+    },
+  },
+
+  faq: {
+    type: "faq",
+    name: "Questions",
+    icon: "?",
+    description: "Questions that open to show the answer",
+    fields: [
+      { key: "title", label: "Section title", type: "text" },
+      {
+        key: "items",
+        label: "Questions",
+        type: "list",
+        addLabel: "Add question",
+        itemFields: [
+          { key: "question", label: "Question", type: "text" },
+          { key: "body", label: "Answer", type: "rich" },
+        ],
+        newItem: () => ({ question: "Another question?", body: "And its answer." }),
+      },
+    ],
+    defaults: () => ({
+      title: "Questions people ask",
+      items: [
+        { question: "Do I need to book?", body: "It helps at weekends. Otherwise just turn up." },
+        { question: "Can I pay by card?", body: "Yes, any card, and contactless." },
+      ],
+    }),
+    toHtml: (p, _theme, o) => {
+      // Always open while editing, and not a real one: pressing space in the
+      // question would shut it on the person typing.
+      const [box, head] = o?.edit ? ["div", "div"] : ["details", "summary"];
+      const rows = listOf(p.items)
+        .map(
+          (item, i) => `<${box} class="faq__item">
+          <${head} class="faq__q"><span${edit(o, `items.${i}.question`, "plain")}>${esc(item.question)}</span></${head}>
+          <div class="faq__a prose"${edit(o, `items.${i}.body`)}>${richToHtml(item.body, { paragraphs: true })}</div>
+        </${box}>`
+        )
+        .join("\n        ");
+      return `<section class="block">
+      ${titleHtml(p, o)}
+      <div class="faq">
+        ${rows}
+      </div>
+    </section>`;
+    },
+  },
+
+  video: {
+    type: "video",
+    name: "Video",
+    icon: "▶",
+    description: "A video from YouTube or anywhere else",
+    fields: [
+      { key: "url", label: "Video address", type: "link" },
+      { key: "cover", label: "Picture (YouTube brings its own)", type: "image" },
+      { key: "caption", label: "Caption", type: "text" },
+    ],
+    defaults: () => ({ url: "", cover: "", caption: "Watch the video" }),
+    toHtml: (p, _theme, o) => {
+      const url = normalizeUrl(p.url);
+      if (!url && !o?.edit) return "";
+      const cover = p.cover ? normalizeUrl(p.cover) : videoPicture(url);
+      const caption = String(p.caption ?? "");
+      return `<section class="block">
+      <figure class="figure">
+        <a class="video" href="${esc(url || "#")}" target="_blank" rel="noopener" aria-label="${esc(caption || "Play video")}">
+          ${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ""}<span class="video__play" aria-hidden="true">▶</span>${
+            url ? "" : `<span class="video__empty">Paste the video's address in the panel</span>`
+          }
+        </a>
+        ${caption ? `<figcaption${edit(o, "caption", "plain")}>${esc(caption)}</figcaption>` : ""}
+      </figure>
     </section>`;
     },
   },
@@ -609,6 +828,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       { key: "phoneLabel", label: "Word for “Phone”", type: "text" },
       { key: "messageLabel", label: "Word for “Message”", type: "text" },
       { key: "buttonText", label: "Button text", type: "text" },
+      { key: "privacy", label: "Small print: what happens to their details", type: "text" },
       { key: "thanks", label: "Shown once it's sent", type: "text" },
       { key: "failed", label: "Shown if it doesn't send", type: "text" },
     ],
@@ -623,6 +843,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       phoneLabel: "Phone",
       messageLabel: "Message",
       buttonText: "Send",
+      privacy: "We'll only use your details to reply to you.",
       thanks: "Thank you — your message has been sent.",
       failed: "That didn't send. Please try again in a moment.",
     }),
@@ -652,6 +873,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
         ${rows}
         <input class="form__trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
         ${o?.edit ? `<span class="btn"${edit(o, "buttonText", "plain")}>${esc(p.buttonText)}</span>` : `<button type="button" class="btn">${esc(p.buttonText)}</button>`}
+        ${p.privacy ? `<p class="form__privacy"${edit(o, "privacy", "plain")}>${esc(p.privacy)}</p>` : ""}
         <p class="form__note" role="status" hidden></p>
       </form>
     </section>`;
@@ -739,6 +961,10 @@ export const BLOCK_ORDER: BlockType[] = [
   "image",
   "button",
   "features",
+  "gallery",
+  "prices",
+  "faq",
+  "video",
   "form",
   "spacer",
   "footer",
@@ -766,6 +992,35 @@ export const DEFAULT_THEME: Theme = {
   spacing: 28,
   lineHeight: 160,
 };
+
+const COLOR = /^(#[0-9a-f]{3,8}|[a-z]{3,30}|rgba?\([\d\s.,%/]{1,40}\))$/i;
+
+/**
+ * A theme with nothing in it but colours, numbers and fonts we know.
+ *
+ * It goes straight into a stylesheet, and a project file can be written by
+ * anyone: a "colour" of `}</style><script>` would otherwise end up running on
+ * whatever page the site is published to.
+ */
+export function cleanTheme(raw: unknown): Theme {
+  const given = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const clean = { ...DEFAULT_THEME };
+  for (const key of ["accent", "bg", "text", "muted"] as const) {
+    const value = given[key];
+    if (typeof value === "string" && COLOR.test(value.trim())) clean[key] = value.trim();
+  }
+  for (const key of ["maxWidth", "radius", "spacing", "lineHeight"] as const) {
+    const value = Number(given[key] ?? NaN);
+    if (Number.isFinite(value)) clean[key] = value;
+  }
+  if (typeof given.font === "string" && Object.hasOwn(FONT_STACKS, given.font)) {
+    clean.font = given.font;
+  }
+  if (typeof given.headingFont === "string" && Object.hasOwn(FONT_STACKS, given.headingFont)) {
+    clean.headingFont = given.headingFont;
+  }
+  return clean;
+}
 
 export const FONT_STACKS: Record<string, string> = {
   system:
@@ -802,6 +1057,13 @@ export const FONT_OPTIONS = [
   { value: "comic", label: "Comic" },
   { value: "brush", label: "Brush Script" },
 ];
+
+/** What a block is, including one from a newer version than this. */
+export function blockDef(type: string): Pick<BlockDef, "name" | "icon" | "fields"> {
+  return Object.hasOwn(BLOCKS, type)
+    ? BLOCKS[type as BlockType]
+    : { name: "Unknown block", icon: "?", fields: [] };
+}
 
 export function blockHtml(type: BlockType, props: BlockProps, theme: Theme): string {
   return BLOCKS[type].toHtml(props, theme);

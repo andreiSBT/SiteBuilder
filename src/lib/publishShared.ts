@@ -9,7 +9,14 @@ export function projectSlug(name: string): string {
   );
 }
 
-export type PublishRequest = { token?: string; name?: string; html?: string };
+export type PublishRequest = { token?: string; name?: string; html?: string; replace?: boolean };
+
+/**
+ * There's something by that name already, and nobody has said to replace it.
+ * The browser asks, and sends it again with `replace`.
+ */
+export const alreadyThere = (what: string) =>
+  Response.json({ error: `${what} already exists.`, exists: true }, { status: 409 });
 
 /** Read and check the bits every publish route needs. */
 export function readRequest(body: PublishRequest):

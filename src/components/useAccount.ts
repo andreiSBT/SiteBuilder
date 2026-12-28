@@ -10,7 +10,8 @@ const AGAIN_AFTER = 30_000;
 
 /** Who's signed in, and keeping their sites in step. */
 export function useAccount(onChange: (change: SyncChange) => void, onDone: () => void) {
-  const [available, setAvailable] = useState(false);
+  // Whether there are accounts at all here, once we've been told.
+  const [status, setStatus] = useState<"asking" | "offline" | "off" | "on">("asking");
   const [user, setUser] = useState<Account | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const running = useRef<Promise<boolean> | null>(null);
@@ -25,14 +26,16 @@ export function useAccount(onChange: (change: SyncChange) => void, onDone: () =>
   useEffect(() => {
     let cancelled = false;
     fetch("/api/account")
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => {
-        if (cancelled || !data) return;
-        setAvailable(!!data.available);
+        if (cancelled) return;
+        setStatus(data.available ? "on" : "off");
         setUser(data.user ?? null);
       })
       // No connection: the app still works, just without the account.
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setStatus("offline");
+      });
     return () => {
       cancelled = true;
     };
@@ -108,5 +111,5 @@ export function useAccount(onChange: (change: SyncChange) => void, onDone: () =>
     }
   }, []);
 
-  return { available, user, syncError, sync, signIn, signOut };
+  return { available: status === "on", status, user, syncError, sync, signIn, signOut };
 }

@@ -1,4 +1,4 @@
-import { BLOCKS, FONT_STACKS, esc, normalizeUrl } from "./blocks";
+import { BLOCKS, FONT_STACKS, cleanTheme, esc, normalizeUrl } from "./blocks";
 import { boxHandlesScript } from "./boxHandles";
 import { blockDragScript } from "./dragBlocks";
 import { dropPicturesScript } from "./dropPictures";
@@ -7,9 +7,12 @@ import { richToText } from "./sanitize";
 import { VALID_INBOX } from "./site";
 import type { Page, Site } from "./types";
 
+/** A value written into a script, where "</script>" would end it early. */
+const inScript = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
+
 /** The stylesheet that ships with every exported site. */
 export function siteCss(site: Site): string {
-  const t = site.theme;
+  const t = cleanTheme(site.theme);
   const font = FONT_STACKS[t.font] ?? FONT_STACKS.system;
   // Headings fall back to the body font, which is what "" means.
   const headingFont = FONT_STACKS[t.headingFont] ?? font;
@@ -153,6 +156,34 @@ figcaption { margin-top: 8px; font-size: 14px; color: var(--muted); text-align: 
 .card h3 { margin-bottom: 6px; }
 .card p { margin: 0; color: var(--muted); font-size: 15px; }
 
+.gallery { display: grid; }
+.gallery--2 { grid-template-columns: repeat(2, 1fr); }
+.gallery--3 { grid-template-columns: repeat(3, 1fr); }
+.gallery--4 { grid-template-columns: repeat(4, 1fr); }
+.gallery img { display: block; width: 100%; object-fit: cover; border-radius: var(--radius); }
+.gallery__empty { display: grid; place-items: center; border: 2px dashed color-mix(in srgb, var(--text) 20%, transparent); border-radius: var(--radius); color: var(--muted); font-size: 14px; }
+
+.prices { list-style: none; margin: 0; padding: 0; }
+.prices li { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--text) 12%, transparent); }
+.prices li:last-child { border-bottom: 0; }
+.prices__name { font-weight: 600; }
+.prices__detail { display: block; font-size: 15px; color: var(--muted); }
+.prices__price { flex-shrink: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+.faq__item { border-bottom: 1px solid color-mix(in srgb, var(--text) 12%, transparent); }
+.faq__q { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; font-weight: 600; list-style: none; }
+.faq__q::-webkit-details-marker { display: none; }
+.faq__q::after { content: "+"; color: var(--accent); font-weight: 400; font-size: 1.3em; line-height: 1.2; }
+summary.faq__q { cursor: pointer; }
+[open] > .faq__q::after { content: "\u2212"; }
+.faq__a { padding-bottom: 16px; color: var(--muted); }
+
+.video { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 22%, #111); text-decoration: none; }
+.video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.video__play { position: relative; display: grid; place-items: center; width: 68px; height: 68px; padding-left: 5px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 24px; transition: transform .15s ease; }
+.video:hover .video__play { transform: scale(1.06); }
+.video__empty { position: absolute; bottom: 18px; color: #fff; font-size: 14px; }
+
 .form { display: grid; gap: 14px; max-width: 34em; }
 .form__intro { color: var(--muted); }
 .field { display: grid; gap: 6px; font-size: 15px; font-weight: 500; }
@@ -171,6 +202,7 @@ figcaption { margin-top: 8px; font-size: 14px; color: var(--muted); text-align: 
 .form .btn { justify-self: start; margin-top: 4px; font: inherit; font-weight: 600; cursor: pointer; }
 .form .btn:disabled { opacity: .6; cursor: default; }
 .form__note { margin: 0; }
+.form__privacy { margin: 0; font-size: 13px; color: var(--muted); }
 /* For spam programs to fill in. Off the page rather than hidden, which they check for. */
 .form__trap { position: absolute; left: -9999px; }
 .form--sent > :not(.form__note) { display: none; }
@@ -229,12 +261,14 @@ figcaption { margin-top: 8px; font-size: 14px; color: var(--muted); text-align: 
 @media (max-width: 760px) {
   /* Four across is unreadable on a phone whatever the page is told to do. */
   .grid--3, .grid--4 { grid-template-columns: repeat(2, 1fr); }
+  .gallery--4 { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 600px) {
   .block { padding: calc(var(--pad) * 0.8) 0; }
   .hero { padding: 40px 0 32px; }
   .hero--screen { min-height: 70vh; }
   .grid--2, .grid--3, .grid--4 { grid-template-columns: 1fr; }
+  .gallery--3 { grid-template-columns: repeat(2, 1fr); }
   .nav-inner { padding: 10px 16px; gap: 12px; }
 }`;
 }
@@ -243,8 +277,9 @@ figcaption { margin-top: 8px; font-size: 14px; color: var(--muted); text-align: 
 function pageBlocks(page: Page, site: Site, withIds: boolean): string {
   return page.blocks
     .map((block) => {
+      // One from a newer version than this: not drawn, but not lost either.
+      if (!Object.hasOwn(BLOCKS, block.type)) return "";
       const def = BLOCKS[block.type];
-      if (!def) return "";
       const html = def.toHtml(block.props, site.theme, { edit: withIds });
       if (!withIds) return `      ${html}`;
       // The editor needs to know which element is which block, so it can be clicked.
@@ -286,7 +321,7 @@ function navHtml(site: Site, activeSlug: string): string {
  */
 function routingScript(site: Site): string {
   if (site.pages.length < 2) return "";
-  const first = JSON.stringify(site.pages[0].slug);
+  const first = inScript(site.pages[0].slug);
   return `<script>
 (function () {
   var pages = Array.prototype.slice.call(document.querySelectorAll(".page"));
@@ -407,10 +442,7 @@ function aboutTags(site: Site): string {
 function formScript(site: Site, origin: string, preview: boolean): string {
   if (!site.pages.some((p) => p.blocks.some((b) => b.type === "form"))) return "";
   const connected = !!site.inbox && VALID_INBOX.test(site.inbox);
-  const to = JSON.stringify(connected ? `${origin}/api/inbox/${site.inbox}` : "").replace(
-    /</g,
-    "\\u003c"
-  );
+  const to = inScript(connected ? `${origin}/api/inbox/${site.inbox}` : "");
   return `<script>
 (function () {
   var to = ${to};
@@ -721,7 +753,7 @@ ${inlineEditorScript()}${dropPicturesScript()}${blockDragScript()}${boxHandlesSc
     }, 120);
   });
 
-  var selected = ${JSON.stringify(selectedId)};
+  var selected = ${inScript(selectedId)};
   if (selected) {
     var el = document.querySelector('[data-block-id="' + CSS.escape(selected) + '"]');
     if (el) el.setAttribute("data-selected", "true");

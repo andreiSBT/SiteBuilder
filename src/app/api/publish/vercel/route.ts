@@ -1,4 +1,4 @@
-import { jsonError, readRequest } from "@/lib/publishShared";
+import { alreadyThere, jsonError, readRequest } from "@/lib/publishShared";
 
 const API = "https://api.vercel.com";
 
@@ -22,6 +22,13 @@ export async function POST(request: Request) {
 
   let created;
   try {
+    if (body.replace !== true) {
+      const project = await fetch(`${API}/v9/projects/${encodeURIComponent(name)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (project.ok) return alreadyThere(`A Vercel project called "${name}"`);
+    }
+
     // skipAutoDetectionConfirmation: a single .html file shouldn't be quizzed
     // about which framework it is.
     const response = await fetch(`${API}/v13/deployments?skipAutoDetectionConfirmation=1`, {
