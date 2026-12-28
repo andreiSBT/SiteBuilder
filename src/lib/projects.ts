@@ -8,6 +8,10 @@ export type SavedProject = {
   name: string;
   updatedAt: number;
   site: Site;
+  /** The copy in an account this matches, if it's ever been in one. */
+  synced?: { user: string; version: number };
+  /** Changed here since then. */
+  dirty?: boolean;
 };
 
 function readAll(): SavedProject[] {
@@ -24,13 +28,16 @@ function readAll(): SavedProject[] {
         name: typeof p.name === "string" ? p.name : "Untitled",
         updatedAt: Number(p.updatedAt) || 0,
         site: migrate(p.site),
+        ...(typeof p.synced?.user === "string" && Number.isInteger(p.synced.version)
+          ? { synced: { user: p.synced.user, version: p.synced.version }, dirty: !!p.dirty }
+          : {}),
       }));
   } catch {
     return [];
   }
 }
 
-function writeAll(projects: SavedProject[]): boolean {
+export function writeAll(projects: SavedProject[]): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(projects));
     return true;
@@ -39,6 +46,10 @@ function writeAll(projects: SavedProject[]): boolean {
     return false;
   }
 }
+
+/** Compared as they'd be stored: `undefined` and missing are the same thing. */
+export const sameSite = (a: Site, b: Site) =>
+  JSON.stringify(migrate(a)) === JSON.stringify(migrate(b));
 
 /** Newest first. */
 export function listProjects(): SavedProject[] {
@@ -56,8 +67,12 @@ export function getProject(id: string): SavedProject | undefined {
 export function saveProject(site: Site, name: string, id?: string): string | null {
   const projects = readAll();
   const projectId = id ?? newId("proj");
-  const entry: SavedProject = { id: projectId, name, updatedAt: Date.now(), site };
   const at = projects.findIndex((p) => p.id === projectId);
+  const before = projects[at];
+  // Opening a site isn't changing it, and an account would send it round again.
+  if (before && before.name === name && sameSite(before.site, site)) return projectId;
+  const entry: SavedProject = { ...before, id: projectId, name, updatedAt: Date.now(), site };
+  if (entry.synced) entry.dirty = true;
   if (at === -1) projects.push(entry);
   else projects[at] = entry;
   return writeAll(projects) ? projectId : null;

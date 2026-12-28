@@ -673,6 +673,44 @@ to download a project file.
 - Old project files from before pages existed still open — `migrate()` in `src/lib/site.ts`
   turns their single block list into one "Home" page.
 
+## Accounts
+
+Optional. Without one, everything works as it did and stays in the browser. **Sign in** with
+Google and your saved sites are kept in your account as well, so they're there on any
+computer you sign in on — and so is the right to change your live pages, which used to be
+lost for good along with the browser that made them.
+
+### How the copies are kept the same
+
+The browser's copy is still the one you work on, so nothing waits for a connection.
+`src/lib/cloudSync.ts` runs when you open the app, come back to the tab, or pause typing.
+Every save in the account has a version number, and a save only goes in over the version it
+was made from. So it can tell "newer there" from "newer here" without trusting a clock.
+
+**Changed in both places, both are kept.** The one from this browser steps aside as
+"… (from this browser)". Nobody can guess which of the two you'd rather lose.
+
+**Signing out takes your sites off the browser**, in case it's shared, but only after
+checking they're in the account. Sites that belong to someone else who signed in there are
+never touched or uploaded.
+
+### Setting it up
+
+1. A Postgres database in `DATABASE_URL`: `vercel integration add neon`, then
+   `npm run db:setup`.
+2. `BETTER_AUTH_SECRET`: any long random string.
+3. `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, from a Web application client in Google
+   Cloud, with `<address>/api/auth/callback/google` as a redirect address for each place
+   the app runs.
+
+Miss any of them and the Sign in button doesn't appear. An address of your own goes in
+`SITE_HOST`; anything not listed in `src/lib/auth.ts` is refused, which includes preview
+deployments. Google is asked for a name, an email address and nothing else, and the tokens
+it sends back aren't kept.
+
+The functions run in Frankfurt (`vercel.json`) because that's where the database is.
+Local development uses **the same database** as the live site.
+
 ## Pages
 
 A site is a list of **pages**, each with its own blocks. Add, rename (double-click),

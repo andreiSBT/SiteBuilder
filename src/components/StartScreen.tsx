@@ -20,6 +20,12 @@ type Props = {
   onOpenFile: () => void;
   /** Only offered when there's existing work to go back to. */
   onCancel?: () => void;
+  /** Left out where signing in isn't switched on. */
+  account: {
+    user: { email: string } | null;
+    onSignIn: () => void;
+    onShow: () => void;
+  } | null;
 };
 
 export default function StartScreen({
@@ -30,6 +36,7 @@ export default function StartScreen({
   onDuplicateSaved,
   onOpenFile,
   onCancel,
+  account,
 }: Props) {
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-100">
@@ -45,6 +52,14 @@ export default function StartScreen({
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
+            {account && (
+              <button
+                onClick={account.user ? account.onShow : account.onSignIn}
+                className="max-w-56 truncate rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+              >
+                {account.user ? account.user.email : "Sign in with Google"}
+              </button>
+            )}
             <button
               onClick={onOpenFile}
               className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"

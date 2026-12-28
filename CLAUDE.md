@@ -4,8 +4,8 @@
 
 A visual website builder. You stack **blocks** on **pages**, style them in the side
 panel, and get a real `.html` file out. Next.js 16 App Router, React 19, Tailwind 4,
-TypeScript. No database — a project is a `Site` object in localStorage, a `.json` file,
-or embedded inside an exported page.
+TypeScript. A project is a `Site` object in localStorage, a `.json` file, or embedded inside
+an exported page. Signing in is optional, and keeps a copy of the saved ones in Postgres.
 
 `README.md` is the long form and explains *why* most of this is the way it is. Read the
 section that covers whatever you're touching before changing it; several of the decisions
@@ -17,6 +17,7 @@ below cost real debugging to arrive at.
 npm run dev      # http://localhost:3000
 npm run build    # production build
 npm run lint     # eslint
+npm run db:setup # create the account tables (safe to run again)
 npx tsc --noEmit # typecheck — faster than a build for a quick check
 ```
 
@@ -57,7 +58,8 @@ src/lib/dragBlocks.ts       ditto — dragging blocks up and down the page
 src/lib/dropPictures.ts     ditto — dropping a picture file on the page
 src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
 src/lib/history.ts    undo and redo; src/lib/merge.ts puts AI edits onto a changed page
-src/app/api/…         ai/, publish/, site/, image/, check/
+src/app/api/…         ai/, publish/, site/, image/, check/,
+                      auth/, account/, projects/
 ```
 
 `Editor.tsx` holds `site` state and passes it down; there is no store, no context for it,
@@ -107,6 +109,11 @@ and relative paths, nothing else. `class` is an allowlist of exactly one value,
 be read from outside. Anything that adds a new way to rebuild the document gets this for
 free; anything that bypasses `previewHtml()` loses it.
 
+**Saved sites go through `saveProject()`.** It marks a synced one as changed, which is what
+sends it to the account. Writing to the list any other way loses the change at the next sync.
+A route that changes an account's data checks `fromHere()` as well as `whoIs()`: published
+pages are served from this host and run whatever script they like.
+
 **`migrate()` accepts anything** that was ever written to localStorage or a project file.
 If you change the `Site` shape, teach `migrate` the old shape too; old projects and old
 exported pages are still out there.
@@ -150,7 +157,8 @@ becoming a bill.
 `api/publish/github` push to those hosts with a token the user pastes.
 
 Env (`.env.local`, pulled with `vercel env pull`): `BLOB_READ_WRITE_TOKEN`,
-`SITE_EDIT_SECRET`, optionally `CLAUDE_CODE_OAUTH_TOKEN` and `AI_DAILY_LIMIT_USD`.
+`SITE_EDIT_SECRET`; for accounts `DATABASE_URL`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET` (all four, or there's no sign-in); optionally `SITE_HOST`, `CLAUDE_CODE_OAUTH_TOKEN` and `AI_DAILY_LIMIT_USD`.
 
 ## Writing style
 

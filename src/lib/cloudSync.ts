@@ -1,0 +1,199 @@
+import { listProjects, sameSite, writeAll, type SavedProject } from "./projects";
+import { migrate, newId } from "./site";
+import type { Site } from "./types";
+import { recallKey, rememberKey } from "./liveClient";
+
+/**
+ * Keeping the sites in this browser and the ones in an account the same.
+ *
+ * The browser's copy is still the one being worked on, so everything carries on
+ * without a connection. Each site remembers which version in the account it
+ * matches, and whether it's been changed since, which is enough to tell "newer
+ * there" from "newer here" from "both" without trusting anybody's clock.
+ */
+
+type Cloud = { id: string; name: string; version: number; updatedAt: number };
+type Full = { name: string; version: number; site: Site };
+
+export type Plan = {
+  /** Newer in the account, or only there. */
+  fetch: Cloud[];
+  /** Newer here, or only here. */
+  push: { id: string; base: number }[];
+  /** Deleted from another computer, and untouched here since. */
+  remove: string[];
+};
+
+export function planSync(local: SavedProject[], cloud: Cloud[], user: string): Plan {
+  const plan: Plan = { fetch: [], push: [], remove: [] };
+  const here = new Map(local.map((p) => [p.id, p]));
+  const there = new Set(cloud.map((c) => c.id));
+
+  for (const c of cloud) {
+    const mine = here.get(c.id);
+    if (mine?.synced && mine.synced.user !== user) continue;
+    if (!mine || mine.synced?.version !== c.version) plan.fetch.push(c);
+    else if (mine.dirty) plan.push.push({ id: c.id, base: c.version });
+  }
+  for (const p of local) {
+    if (there.has(p.id)) continue;
+    // Somebody else signed in here before. Theirs stays theirs.
+    if (p.synced && p.synced.user !== user) continue;
+    if (p.synced && !p.dirty) plan.remove.push(p.id);
+    else plan.push.push({ id: p.id, base: 0 });
+  }
+  return plan;
+}
+
+/**
+ * Put a site from the account into this browser's list. If the one here has
+ * been changed as well, both are kept: this one steps aside under a new id,
+ * because there's no telling which of the two somebody would rather lose.
+ */
+export function takeCloud(
+  local: SavedProject[],
+  cloud: Cloud,
+  full: Full,
+  user: string
+): { projects: SavedProject[]; movedTo?: string } {
+  const entry: SavedProject = {
+    id: cloud.id,
+    name: full.name,
+    updatedAt: cloud.updatedAt,
+    site: migrate(full.site),
+    synced: { user, version: full.version },
+    dirty: false,
+  };
+  const at = local.findIndex((p) => p.id === cloud.id);
+  if (at === -1) return { projects: [...local, entry] };
+
+  const projects = [...local];
+  const mine = projects[at];
+  projects[at] = entry;
+  const changedHere = mine.synced ? mine.dirty : true;
+  if (!changedHere || sameSite(mine.site, entry.site)) return { projects };
+
+  const movedTo = newId("proj");
+  projects.push({
+    id: movedTo,
+    name: `${mine.name} (from this browser)`,
+    updatedAt: mine.updatedAt,
+    // Two sites can't keep the same live page up to date.
+    site: { ...mine.site, title: `${mine.site.title} (from this browser)`, published: undefined },
+  });
+  return { projects, movedTo };
+}
+
+export type SyncChange =
+  | { id: string; what: "replaced" }
+  | { id: string; what: "moved"; to: string }
+  | { id: string; what: "removed" };
+
+async function ask(path: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(path, init);
+  if (!response.ok && response.status !== 409) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.error ?? "Couldn't reach your account.");
+  }
+  return response;
+}
+
+const send = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+const OWNED = (id: string) => `sitebuilder:owned:${id}`;
+
+/** Make sure pages put online from here can be changed from anywhere. */
+async function shareKeys(user: string) {
+  for (const project of listProjects()) {
+    const id = project.site.published?.live?.id;
+    if (!id || project.synced?.user !== user) continue;
+    const key = recallKey(id);
+    if (key && localStorage.getItem(OWNED(id)) === user) continue;
+    const response = await fetch("/api/site/claim", send("POST", key ? { id, editKey: key } : { id }));
+    if (!response.ok) continue;
+    const data = await response.json();
+    if (typeof data.editKey === "string") rememberKey(id, data.editKey);
+    localStorage.setItem(OWNED(id), user);
+  }
+}
+
+/**
+ * Bring the two together, and report what happened to anything that might be
+ * open. Reads this browser's list afresh after every wait, since somebody may
+ * have been typing in the meantime.
+ */
+export async function syncProjects(user: string, onChange: (change: SyncChange) => void) {
+  const store = (projects: SavedProject[]) => {
+    if (!writeAll(projects)) throw new Error("This browser is out of room for your sites.");
+  };
+
+  const { projects: cloud } = (await (await ask("/api/projects")).json()) as { projects: Cloud[] };
+  const plan = planSync(listProjects(), cloud, user);
+
+  for (const item of plan.fetch) {
+    const path = `/api/projects?id=${encodeURIComponent(item.id)}`;
+    const full = (await (await ask(path)).json()) as Full;
+    const { projects, movedTo } = takeCloud(listProjects(), item, full, user);
+    store(projects);
+    if (movedTo) onChange({ id: item.id, what: "moved", to: movedTo });
+    else onChange({ id: item.id, what: "replaced" });
+  }
+
+  // Looked at again: one of these may have been edited since the plan was made.
+  const gone = plan.remove.filter((id) => !listProjects().find((p) => p.id === id)?.dirty);
+  if (gone.length) {
+    store(listProjects().filter((p) => !gone.includes(p.id)));
+    gone.forEach((id) => onChange({ id, what: "removed" }));
+  }
+
+  for (const { id, base } of plan.push) {
+    const sent = listProjects().find((p) => p.id === id);
+    if (!sent) continue;
+    const response = await ask(
+      "/api/projects",
+      send("PUT", { id, base, name: sent.name, site: sent.site })
+    );
+    // Beaten to it from somewhere else. The next round fetches theirs first.
+    if (response.status === 409) continue;
+    const { version } = await response.json();
+    store(
+      listProjects().map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              synced: { user, version },
+              dirty: p.name !== sent.name || !sameSite(p.site, sent.site),
+            }
+          : p
+      )
+    );
+  }
+
+  await shareKeys(user);
+}
+
+export async function deleteFromCloud(id: string) {
+  await ask(`/api/projects?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/**
+ * Take an account's sites off this browser when signing out, in case it's
+ * shared. Anything that never made it to the account is left. Returns the ids
+ * that went.
+ */
+export function forgetAccount(user: string): string[] {
+  const projects = listProjects();
+  const going = projects.filter((p) => p.synced?.user === user && !p.dirty);
+  for (const { site } of going) {
+    const id = site.published?.live?.id;
+    if (!id || localStorage.getItem(OWNED(id)) !== user) continue;
+    localStorage.removeItem(OWNED(id));
+    localStorage.removeItem(`sitebuilder:editkey:${id}`);
+  }
+  writeAll(projects.filter((p) => !going.includes(p)));
+  return going.map((p) => p.id);
+}

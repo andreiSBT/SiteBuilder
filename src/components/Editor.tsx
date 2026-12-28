@@ -13,13 +13,17 @@ import { emptySite, migrate, newPage, projectFromHtml, uniqueSlug } from "@/lib/
 import type { Block, BlockType, Field, Page, Site } from "@/lib/types";
 import {
   deleteProject,
+  getProject,
   duplicateProject,
   listProjects,
+  sameSite,
   saveProject,
   type SavedProject,
 } from "@/lib/projects";
 import { useDialog, useDialogOpen } from "./Dialogs";
 import { useHistory } from "./useHistory";
+import { useAccount } from "./useAccount";
+import { deleteFromCloud, forgetAccount, type SyncChange } from "@/lib/cloudSync";
 import AiChat from "./AiChat";
 import FormatBar, { type Command, type SelectionState } from "./FormatBar";
 import Logo from "./Logo";
@@ -192,6 +196,83 @@ export default function Editor() {
       // Out of quota — not worth interrupting the user over.
     }
   }, [site, loaded, isFirstRun, projectId]);
+
+  // ---- the account ----
+
+  /** Something happened to a saved site while syncing. Is it the one open? */
+  const onSynced = useCallback(
+    (change: SyncChange) => {
+      if (change.id !== projectId) return;
+      if (change.what === "moved") {
+        // Changed here and somewhere else. What's on screen is this browser's
+        // version, so follow it to where it went.
+        const moved = getProject(change.to);
+        if (moved) openSite(moved.site);
+        setProjectId(change.to);
+        localStorage.setItem(CURRENT_KEY, change.to);
+      } else if (change.what === "removed") {
+        // Deleted from another computer. It stays on screen, just not saved.
+        setProjectId(null);
+        localStorage.removeItem(CURRENT_KEY);
+      } else {
+        const fresh = getProject(change.id);
+        // Opening it again loses the caret and the undo history, so not for nothing.
+        if (fresh && !sameSite(fresh.site, site)) openSite(fresh.site);
+      }
+    },
+    [projectId, openSite, site]
+  );
+  const refreshSaved = useCallback(() => setSaved(listProjects()), []);
+  const account = useAccount(onSynced, refreshSaved);
+  const { sync, user } = account;
+
+  // A pause in the typing, as with a live page: one trip, not one per key.
+  useEffect(() => {
+    if (!user || !projectId) return;
+    const timer = window.setTimeout(sync, 3000);
+    return () => window.clearTimeout(timer);
+  }, [site, user, projectId, sync]);
+
+  const signIn = async () => {
+    if (await account.signIn()) return;
+    dialog.alert({
+      title: "Couldn't start signing in",
+      message: "Check your internet connection and try again.",
+    });
+  };
+
+  const showAccount = async () => {
+    if (!user) return;
+    const out = await dialog.confirm({
+      title: `Signed in as ${user.email}`,
+      message: account.syncError
+        ? `Your sites aren't up to date in your account: ${account.syncError}`
+        : "Sites you've saved are kept in your account, so they're on any computer you sign in on. Signing out takes them off this one.",
+      confirmLabel: "Sign out",
+      cancelLabel: "Close",
+    });
+    if (!out) return;
+    // Everything has to be safely there before it's taken off here.
+    if (!(await sync())) {
+      const anyway = await dialog.confirm({
+        title: "Some changes aren't in your account yet",
+        message: "They'll stay in this browser, where anyone who uses it can see them.",
+        confirmLabel: "Sign out anyway",
+        danger: true,
+      });
+      if (!anyway) return;
+    }
+    if (!(await account.signOut())) {
+      dialog.alert({ title: "Couldn't sign out", message: "Try again in a moment." });
+      return;
+    }
+    const gone = forgetAccount(user.id);
+    if (projectId && gone.includes(projectId)) {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(CURRENT_KEY);
+    }
+    window.location.reload();
+  };
 
   // Keep the active page pointing at something real.
   const activePage: Page = useMemo(
@@ -623,8 +704,6 @@ export default function Editor() {
     }
   };
 
-  const refreshSaved = () => setSaved(listProjects());
-
   /** Save into the app's own storage (not a file on the computer). */
   const saveToApp = () => {
     const id = saveProject(site, site.title, projectId ?? undefined);
@@ -635,6 +714,7 @@ export default function Editor() {
     setProjectId(id);
     localStorage.setItem(CURRENT_KEY, id);
     refreshSaved();
+    sync();
     setSaveState("saved");
     window.setTimeout(() => setSaveState("idle"), 1600);
   };
@@ -649,6 +729,7 @@ export default function Editor() {
       return;
     }
     refreshSaved();
+    sync();
     dialog.alert({
       title: "Copy saved",
       message: `It's in "My sites", called "${site.title} copy".`,
@@ -668,11 +749,25 @@ export default function Editor() {
   const removeSaved = async (project: SavedProject) => {
     const ok = await dialog.confirm({
       title: `Delete "${project.name}"?`,
-      message: "This can't be undone.",
+      message: project.synced
+        ? "It goes from your account too, on every computer. This can't be undone."
+        : "This can't be undone.",
       confirmLabel: "Delete site",
       danger: true,
     });
     if (!ok) return;
+    if (user && project.synced?.user === user.id) {
+      try {
+        await deleteFromCloud(project.id);
+      } catch {
+        // Taken off here alone, it would only come back with the next sync.
+        dialog.alert({
+          title: "Couldn't delete it",
+          message: "Your account couldn't be reached. Try again in a moment.",
+        });
+        return;
+      }
+    }
     deleteProject(project.id);
     if (projectId === project.id) {
       setProjectId(null);
@@ -684,6 +779,7 @@ export default function Editor() {
   const copySaved = (project: SavedProject) => {
     duplicateProject(project.id);
     refreshSaved();
+    sync();
   };
 
   const startNew = async () => {
@@ -955,6 +1051,7 @@ export default function Editor() {
             onDeleteSaved={removeSaved}
             onDuplicateSaved={copySaved}
             onOpenFile={() => fileInput.current?.click()}
+            account={account.available ? { user, onSignIn: signIn, onShow: showAccount } : null}
             onCancel={isFirstRun ? undefined : () => setShowStart(false)}
           />
         )}
@@ -1086,6 +1183,24 @@ export default function Editor() {
                 Download
               </button>
             </Tip>
+            {account.available &&
+              (user ? (
+                <Tip label={account.syncError ?? `Signed in as ${user.email}`}>
+                  <button
+                    onClick={showAccount}
+                    aria-label="Your account"
+                    className={`grid h-7 w-7 place-items-center rounded-full text-xs font-semibold uppercase transition ${
+                      account.syncError
+                        ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                        : "bg-indigo-100 text-indigo-700 hover:bg-indigo-200"
+                    }`}
+                  >
+                    {[...(user.name || user.email)][0]}
+                  </button>
+                </Tip>
+              ) : (
+                <ToolbarBtn onClick={signIn}>Sign in</ToolbarBtn>
+              ))}
             <button
               onClick={() => setShowPublish(true)}
               className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
