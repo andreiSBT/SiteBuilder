@@ -47,7 +47,7 @@ Then `exportHtml(site)` to a file and screenshot it headlessly:
 
 ```
 src/lib/types.ts      Site → Page → Block, Theme, BlockDef, Field
-src/lib/blocks.ts     the eight block types: fields, defaults, toHtml
+src/lib/blocks.ts     the nine block types: fields, defaults, toHtml
 src/lib/render.ts     siteCss / exportHtml / previewHtml
 src/lib/sanitize.ts   sanitizeRich — the load-bearing safety boundary
 src/lib/site.ts       migrate, slugs, ids, projectFromHtml
@@ -59,7 +59,7 @@ src/lib/dropPictures.ts     ditto — dropping a picture file on the page
 src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
 src/lib/history.ts    undo and redo; src/lib/merge.ts puts AI edits onto a changed page
 src/app/api/…         ai/, publish/, site/, image/, check/,
-                      auth/, account/, projects/
+                      auth/, account/, projects/, inbox/, messages/
 ```
 
 `Editor.tsx` holds `site` state and passes it down; there is no store, no context for it,
@@ -121,7 +121,8 @@ exported pages are still out there.
 ## Adding a block type
 
 Add it to `BlockType` in `types.ts`, then to `BLOCKS` and `BLOCK_ORDER` in `blocks.ts` —
-`fields`, `defaults()` and `toHtml`. The inspector builds itself from `fields`, so nothing
+`fields`, `defaults()` and `toHtml`. Add it to `AiBlock` and `toWords()` in `aiPage.ts` too, or
+Claude refuses any page that has one. The inspector builds itself from `fields`, so nothing
 in `Inspector.tsx` needs touching. Mark editable text with `edit(o, "path")` so it can be
 typed on the page; the path matches the prop (`"heading"`, `"items.0.title"`).
 

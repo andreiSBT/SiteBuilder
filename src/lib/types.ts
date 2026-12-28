@@ -5,6 +5,7 @@ export type BlockType =
   | "image"
   | "button"
   | "features"
+  | "form"
   | "spacer"
   | "footer";
 
@@ -60,6 +61,8 @@ export type Site = {
   /** For search results and link previews. Empty means "work it out from the page". */
   description?: string;
   shareImage?: string;
+  /** Where the contact form sends to: the id of an inbox in somebody's account. */
+  inbox?: string;
   /** An emoji for the browser tab. */
   icon?: string;
 };

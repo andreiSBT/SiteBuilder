@@ -197,3 +197,29 @@ export function forgetAccount(user: string): string[] {
   writeAll(projects.filter((p) => !going.includes(p)));
   return going.map((p) => p.id);
 }
+
+/**
+ * The account is gone. The sites here stay, as ones that only live here, and
+ * forget the live pages and inboxes that went with it: a page would otherwise
+ * be put straight back up by the next edit.
+ */
+export function outliveAccount(user: string, open: Site): Site {
+  const letGo = (site: Site): Site => {
+    const next = { ...site, published: { ...site.published }, inbox: undefined };
+    const id = next.published.live?.id;
+    if (id) {
+      localStorage.removeItem(OWNED(id));
+      localStorage.removeItem(`sitebuilder:editkey:${id}`);
+    }
+    delete next.published.live;
+    return next;
+  };
+  writeAll(
+    listProjects().map((p) =>
+      p.synced?.user === user
+        ? { id: p.id, name: p.name, updatedAt: p.updatedAt, site: letGo(p.site) }
+        : p
+    )
+  );
+  return letGo(open);
+}

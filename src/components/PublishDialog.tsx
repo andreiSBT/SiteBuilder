@@ -83,10 +83,13 @@ const HOSTS: Record<
 
 export default function PublishDialog({
   site,
+  warning,
   onPublished,
   onClose,
 }: {
   site: Site;
+  /** Something that won't work once it's online. */
+  warning: string | null;
   /** Remembers the address, so it isn't lost when this closes. */
   onPublished: (host: string, record: { url: string; repoUrl?: string; id?: string }) => void;
   onClose: () => void;
@@ -206,6 +209,12 @@ export default function PublishDialog({
         <h2 id="publish-title" className="text-base font-semibold text-slate-900">
           Put your site on the internet
         </h2>
+
+        {warning && (
+          <p className="mt-2.5 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
+            {warning}
+          </p>
+        )}
 
         <div className="mt-3 flex gap-1 rounded-lg bg-slate-100 p-1">
           {tabs.map((key) => (

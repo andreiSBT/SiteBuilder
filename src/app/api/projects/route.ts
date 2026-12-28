@@ -1,27 +1,10 @@
 import { deleteCloud, listCloud, readCloud, writeCloud } from "@/lib/accountStore";
-import { fromHere, whoIs, type Account } from "@/lib/auth";
 import { jsonError } from "@/lib/publishShared";
+import { signedIn } from "@/lib/signedIn";
 
 /** Under Vercel's own limit on a request. */
 const MAX_BYTES = 4_000_000;
 const VALID_ID = /^[a-z0-9-]{1,60}$/;
-
-/** Run something for whoever is signed in, and nobody else. */
-async function signedIn(
-  request: Request,
-  run: (user: Account) => Promise<Response>
-): Promise<Response> {
-  if (request.method !== "GET" && !fromHere(request)) return jsonError("Not from here.", 403);
-  try {
-    const user = await whoIs(request);
-    if (!user) return jsonError("Sign in first.", 401);
-    const response = await run(user);
-    response.headers.set("cache-control", "no-store");
-    return response;
-  } catch {
-    return jsonError("Couldn't reach your account. Try again in a moment.", 503);
-  }
-}
 
 /** What's in the account, or one project in full with `?id=`. */
 export function GET(request: Request) {

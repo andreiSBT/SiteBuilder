@@ -4,6 +4,7 @@ import { blockDragScript } from "./dragBlocks";
 import { dropPicturesScript } from "./dropPictures";
 import { inlineEditorScript } from "./inlineEditor";
 import { richToText } from "./sanitize";
+import { VALID_INBOX } from "./site";
 import type { Page, Site } from "./types";
 
 /** The stylesheet that ships with every exported site. */
@@ -151,6 +152,28 @@ figcaption { margin-top: 8px; font-size: 14px; color: var(--muted); text-align: 
 .card__icon { font-size: 28px; margin-bottom: 8px; }
 .card h3 { margin-bottom: 6px; }
 .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+.form { display: grid; gap: 14px; max-width: 34em; }
+.form__intro { color: var(--muted); }
+.field { display: grid; gap: 6px; font-size: 15px; font-weight: 500; }
+.field input, .field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 3%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+  border-radius: calc(var(--radius) * 0.6);
+}
+.field textarea { resize: vertical; }
+.field input:focus, .field textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.form .btn { justify-self: start; margin-top: 4px; font: inherit; font-weight: 600; cursor: pointer; }
+.form .btn:disabled { opacity: .6; cursor: default; }
+.form__note { margin: 0; }
+/* For spam programs to fill in. Off the page rather than hidden, which they check for. */
+.form__trap { position: absolute; left: -9999px; }
+.form--sent > :not(.form__note) { display: none; }
 
 .spacer { width: 100%; display: flex; align-items: center; }
 .spacer--full::before,
@@ -374,6 +397,70 @@ function aboutTags(site: Site): string {
   return tags.join("\n");
 }
 
+/**
+ * Sends a contact form, wherever the page has ended up.
+ *
+ * The address is written out in full because a downloaded page can be opened
+ * from anywhere. `text/plain` is deliberate: a browser sends that to another
+ * site without asking it first, and it's allowed from a sandboxed page.
+ */
+function formScript(site: Site, origin: string, preview: boolean): string {
+  if (!site.pages.some((p) => p.blocks.some((b) => b.type === "form"))) return "";
+  const connected = !!site.inbox && VALID_INBOX.test(site.inbox);
+  const to = JSON.stringify(connected ? `${origin}/api/inbox/${site.inbox}` : "").replace(
+    /</g,
+    "\\u003c"
+  );
+  return `<script>
+(function () {
+  var to = ${to};
+  var preview = ${preview};
+  Array.prototype.forEach.call(document.querySelectorAll("[data-form]"), function (form) {
+    var button = form.querySelector("button");
+    var note = form.querySelector("[role=status]");
+
+    function say(words) {
+      note.textContent = words;
+      note.hidden = false;
+    }
+
+    function send() {
+      if (button.disabled || !form.reportValidity()) return;
+      if (preview) return say("This is a preview, so nothing was sent.");
+      if (!to) return say(form.dataset.failed);
+      var message = {};
+      Array.prototype.forEach.call(form.elements, function (el) {
+        if (el.name) message[el.name] = el.value;
+      });
+      button.disabled = true;
+      note.hidden = true;
+      fetch(to, {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(message)
+      }).then(function (response) {
+        if (!response.ok) throw new Error(response.status);
+        form.classList.add("form--sent");
+        say(form.dataset.thanks);
+      }).catch(function () {
+        // What they wrote is still there to try again with.
+        button.disabled = false;
+        say(form.dataset.failed);
+      });
+    }
+
+    button.addEventListener("click", send);
+    form.addEventListener("submit", function (e) { e.preventDefault(); });
+    form.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); send(); }
+    });
+  });
+})();
+</script>
+`;
+}
+
 /** Marks the block of JSON that lets a finished page be opened again. */
 export const PROJECT_TAG = "sitebuilder-project";
 
@@ -425,9 +512,11 @@ const EXTERNAL_LINK_GUARD = `<script>
  */
 export function exportHtml(
   site: Site,
-  opts: { interactive?: boolean; guardExternalLinks?: boolean; embedProject?: boolean } = {}
+  opts: { interactive?: boolean; guardExternalLinks?: boolean; embedProject?: boolean; origin?: string } = {}
 ): string {
   const interactive = opts.interactive !== false;
+  // Where this builder is, for the parts of a page that call home.
+  const origin = opts.origin ?? globalThis.location?.origin ?? "";
   const pages = site.pages
     .map(
       (page, i) =>
@@ -454,7 +543,7 @@ ${siteCss(site)}
 ${navHtml(site, site.pages[0]?.slug ?? "")}<main>
 ${pages}
 </main>
-${interactive ? routingScript(site) : ""}${
+${interactive ? routingScript(site) + formScript(site, origin, !!opts.guardExternalLinks) : ""}${
     opts.guardExternalLinks ? EXTERNAL_LINK_GUARD : ""
   }${opts.embedProject ? embeddedProject(site) : ""}</body>
 </html>
@@ -570,6 +659,7 @@ ${siteCss(site)}
  * away, which put it back — a button under the cursor flickered on the spot,
  * and a button that had been dragged somewhere flickered against its handles.
  */
+.field input, .field textarea { pointer-events: none; }
 .btn { transition: none; }
 .btn:hover { transform: translate(var(--bx, 0px), var(--by, 0px)); }
 /* Text you can type straight into.

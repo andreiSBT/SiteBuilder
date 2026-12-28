@@ -587,6 +587,77 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
     },
   },
 
+  form: {
+    type: "form",
+    name: "Contact form",
+    icon: "✉",
+    description: "Lets visitors send you a message",
+    fields: [
+      { key: "heading", label: "Heading", type: "rich" },
+      { key: "text", label: "A line under it", type: "rich" },
+      {
+        key: "phone",
+        label: "Ask for a phone number",
+        type: "select",
+        options: [
+          { value: "no", label: "No" },
+          { value: "yes", label: "Yes, if they want to give one" },
+        ],
+      },
+      { key: "nameLabel", label: "Word for “Name”", type: "text" },
+      { key: "emailLabel", label: "Word for “Email”", type: "text" },
+      { key: "phoneLabel", label: "Word for “Phone”", type: "text" },
+      { key: "messageLabel", label: "Word for “Message”", type: "text" },
+      { key: "buttonText", label: "Button text", type: "text" },
+      { key: "thanks", label: "Shown once it's sent", type: "text" },
+      { key: "failed", label: "Shown if it doesn't send", type: "text" },
+    ],
+    // Every word a visitor sees can be changed, because a site isn't always in
+    // English and this is the one block that talks back.
+    defaults: () => ({
+      heading: "Get in touch",
+      text: "Send a message and we'll get back to you.",
+      phone: "no",
+      nameLabel: "Name",
+      emailLabel: "Email",
+      phoneLabel: "Phone",
+      messageLabel: "Message",
+      buttonText: "Send",
+      thanks: "Thank you — your message has been sent.",
+      failed: "That didn't send. Please try again in a moment.",
+    }),
+    toHtml: (p, _theme, o) => {
+      // On the page being edited the words are for typing in, and clicking a
+      // real label would put the caret in the box beside it instead.
+      const wrap = o?.edit ? "div" : "label";
+      const inert = o?.edit ? ' tabindex="-1" readonly' : "";
+      const row = (key: string, control: string) =>
+        `<${wrap} class="field"><span${edit(o, key, "plain")}>${esc(p[key])}</span>${control}</${wrap}>`;
+      const rows = [
+        row("nameLabel", `<input name="name" autocomplete="name" maxlength="200" required${inert}>`),
+        row("emailLabel", `<input name="email" type="email" autocomplete="email" maxlength="200" required${inert}>`),
+        ...(p.phone === "yes"
+          ? [row("phoneLabel", `<input name="phone" type="tel" autocomplete="tel" maxlength="60"${inert}>`)]
+          : []),
+        row("messageLabel", `<textarea name="message" rows="5" maxlength="5000" required${inert}></textarea>`),
+      ].join("\n        ");
+      const words = `${p.heading || o?.edit ? `<h2${edit(o, "heading")} data-placeholder="Add a heading…">${richToHtml(p.heading)}</h2>` : ""}
+      ${p.text || o?.edit ? `<p class="form__intro"${edit(o, "text")} data-placeholder="Add a line…">${richToHtml(p.text)}</p>` : ""}`;
+      // On the page being edited it isn't a button at all: a space typed into
+      // one presses it. On the real page, a plain button and a script rather than a submit: published pages are
+      // sandboxed, and a sandboxed page isn't allowed to submit a form.
+      return `<section class="block">
+      ${words}
+      <form class="form" data-form data-thanks="${esc(p.thanks)}" data-failed="${esc(p.failed)}">
+        ${rows}
+        <input class="form__trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+        ${o?.edit ? `<span class="btn"${edit(o, "buttonText", "plain")}>${esc(p.buttonText)}</span>` : `<button type="button" class="btn">${esc(p.buttonText)}</button>`}
+        <p class="form__note" role="status" hidden></p>
+      </form>
+    </section>`;
+    },
+  },
+
   spacer: {
     type: "spacer",
     name: "Spacer",
@@ -668,6 +739,7 @@ export const BLOCK_ORDER: BlockType[] = [
   "image",
   "button",
   "features",
+  "form",
   "spacer",
   "footer",
 ];

@@ -12,12 +12,12 @@ import type { Block, Page, Site } from "./types";
  * simply left out, which is far more forgiving than a strict union.
  */
 const AiBlock = z.object({
-  type: z.enum(["hero", "heading", "text", "image", "button", "features", "spacer", "footer"]),
+  type: z.enum(["hero", "heading", "text", "image", "button", "features", "form", "spacer", "footer"]),
   /** Hero: the big line. */
   heading: z.string().optional(),
   /** Hero: the sentence under it. */
   subheading: z.string().optional(),
-  /** Heading, text, button and footer all use this for their words. */
+  /** Heading, text, button, form and footer all use this for their words. */
   text: z.string().optional(),
   /** Hero and button: what the button says. */
   buttonText: z.string().optional(),
@@ -70,6 +70,11 @@ function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
     case "hero":
       rich("heading", item.heading ?? item.text);
       rich("subheading", item.subheading);
+      plain("buttonText", item.buttonText);
+      break;
+    case "form":
+      rich("heading", item.heading);
+      rich("text", item.text);
       plain("buttonText", item.buttonText);
       break;
     case "heading":
@@ -263,6 +268,8 @@ Blocks available, in the order they usually make sense:
 - features: a title and 2-4 cards, each with an emoji icon, a short title and a sentence
 - image: only when a picture would genuinely help; write alt describing what to put there
 - button: a link to press
+- form: a contact form that really sends; a heading, one line under it (text) and a button (buttonText).
+  At most one, near the end, when visitors would want to get in touch
 - footer: the small print at the bottom
 - spacer: rarely needed; blocks already have space around them
 

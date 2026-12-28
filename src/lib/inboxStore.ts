@@ -1,0 +1,120 @@
+import { createHash, randomBytes } from "node:crypto";
+import { visitorKey } from "./aiBudget";
+import { getPool } from "./db";
+import { VALID_INBOX } from "./site";
+
+/** Nobody writes to the same café six times in an hour. */
+const PER_SENDER_HOURLY = 5;
+/** Past this it's an attack, and the owner's inbox is no use to them anyway. */
+const PER_INBOX_DAILY = 200;
+const SHOWN = 200;
+
+export type Message = {
+  id: string;
+  inbox: string;
+  site: string;
+  name: string;
+  email: string;
+  phone: string;
+  body: string;
+  read: boolean;
+  at: number;
+};
+
+export async function createInbox(userId: string, name: string): Promise<string> {
+  const id = randomBytes(10).toString("hex");
+  await getPool().query(`insert into inboxes (id, user_id, name) values ($1, $2, $3)`, [
+    id,
+    userId,
+    name,
+  ]);
+  return id;
+}
+
+export type NewMessage = { name: string; email: string; phone: string; body: string };
+
+export async function addMessage(
+  request: Request,
+  inbox: string,
+  message: NewMessage
+): Promise<"ok" | "missing" | "too-many"> {
+  if (!VALID_INBOX.test(inbox)) return "missing";
+  const day = new Date().toISOString().slice(0, 10);
+  const sender = createHash("sha256")
+    .update(`${visitorKey(request)}:${day}`)
+    .digest("hex")
+    .slice(0, 16);
+
+  const { rows } = await getPool().query(
+    `select
+       (select count(*) from messages where inbox_id = i.id
+          and created_at > now() - interval '1 day')::int as today,
+       (select count(*) from messages where inbox_id = i.id and sender = $2
+          and created_at > now() - interval '1 hour')::int as theirs
+     from inboxes i where i.id = $1`,
+    [inbox, sender]
+  );
+  if (!rows[0]) return "missing";
+  if (rows[0].today >= PER_INBOX_DAILY || rows[0].theirs >= PER_SENDER_HOURLY) return "too-many";
+
+  await getPool().query(
+    `insert into messages (inbox_id, name, email, phone, body, sender)
+     values ($1, $2, $3, $4, $5, $6)`,
+    [inbox, message.name, message.email, message.phone, message.body, sender]
+  );
+  return "ok";
+}
+
+export async function readInbox(userId: string) {
+  const pool = getPool();
+  const [inboxes, messages, unread] = await Promise.all([
+    pool.query(`select id from inboxes where user_id = $1`, [userId]),
+    // The site's name as it is now; the inbox only knows what it was called
+    // when the form was first put on.
+    pool.query(
+      `select m.*, coalesce(
+         (select p.name from projects p
+          where p.user_id = i.user_id and p.site->>'inbox' = i.id
+          order by p.updated_at desc limit 1), i.name) as site
+       from messages m join inboxes i on i.id = m.inbox_id
+       where i.user_id = $1 order by m.created_at desc, m.id desc limit $2`,
+      [userId, SHOWN]
+    ),
+    pool.query(
+      `select count(*)::int as n from messages m join inboxes i on i.id = m.inbox_id
+       where i.user_id = $1 and m.read_at is null`,
+      [userId]
+    ),
+  ]);
+  return {
+    inboxes: inboxes.rows.map((r) => r.id as string),
+    unread: unread.rows[0].n as number,
+    messages: messages.rows.map(
+      (r): Message => ({
+        id: String(r.id),
+        inbox: r.inbox_id,
+        site: r.site,
+        name: r.name,
+        email: r.email,
+        phone: r.phone,
+        body: r.body,
+        read: r.read_at !== null,
+        at: r.created_at.getTime(),
+      })
+    ),
+  };
+}
+
+const MINE = `inbox_id in (select id from inboxes where user_id = $1)`;
+
+export async function markRead(userId: string, id: string, read: boolean) {
+  await getPool().query(
+    `update messages set read_at = ${read ? "coalesce(read_at, now())" : "null"}
+     where id = $2 and ${MINE}`,
+    [userId, id]
+  );
+}
+
+export async function deleteMessage(userId: string, id: string) {
+  await getPool().query(`delete from messages where id = $2 and ${MINE}`, [userId, id]);
+}

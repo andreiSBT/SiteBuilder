@@ -18,6 +18,9 @@ export function projectFromHtml(html: string): unknown | null {
   }
 }
 
+/** An inbox's id. It ends up inside a script in the page, so nothing else will do. */
+export const VALID_INBOX = /^[0-9a-f]{20}$/;
+
 export function slugify(name: string): string {
   return (
     name
@@ -74,7 +77,8 @@ export function migrate(raw: unknown): Site {
       : undefined;
 
   // Left off entirely when missing, so an old project comes through unchanged.
-  const about: Pick<Site, "description" | "shareImage" | "icon"> = {};
+  const about: Pick<Site, "description" | "shareImage" | "icon" | "inbox"> = {};
+  if (typeof r.inbox === "string" && VALID_INBOX.test(r.inbox)) about.inbox = r.inbox;
   for (const key of ["description", "shareImage", "icon"] as const) {
     if (typeof r[key] === "string") about[key] = r[key];
   }

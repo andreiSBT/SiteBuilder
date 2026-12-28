@@ -41,8 +41,8 @@ function changedKeys(a: object, b: object): string[] {
  */
 function whatChanged(before: Site, after: Site): string | null {
   // An address is a fact about the world, not an edit: undoing one wouldn't
-  // take the page down, it would only forget where it is.
-  const keys = changedKeys(before, after).filter((key) => key !== "published");
+  // take the page down, it would only forget where it is. Same for an inbox.
+  const keys = changedKeys(before, after).filter((key) => key !== "published" && key !== "inbox");
   if (keys.length === 0) return "";
   if (keys.length > 1) return null;
   const [key] = keys;
@@ -90,8 +90,12 @@ export function record(history: History, site: Site, now: number): History {
   };
 }
 
-/** Where it's published is carried across, whichever way we're going. */
-const withAddress = (site: Site, current: Site): Site => ({ ...site, published: current.published });
+/** Where it's published, and its inbox, are carried across, whichever way we're going. */
+const withAddress = (site: Site, current: Site): Site => ({
+  ...site,
+  published: current.published,
+  inbox: current.inbox,
+});
 
 export function undo(history: History): History {
   const back = history.past.at(-1);

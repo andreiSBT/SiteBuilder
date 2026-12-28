@@ -75,6 +75,16 @@ export async function claimLive(userId: string, id: string) {
   );
 }
 
+export async function listLive(userId: string): Promise<string[]> {
+  const { rows } = await getPool().query(`select id from live_sites where user_id = $1`, [userId]);
+  return rows.map((r) => r.id);
+}
+
+/** Everything else hangs off this row and goes with it. */
+export async function deleteAccount(userId: string) {
+  await getPool().query(`delete from "user" where id = $1`, [userId]);
+}
+
 export async function ownsLive(userId: string, id: string): Promise<boolean> {
   const { rowCount } = await getPool().query(
     `select 1 from live_sites where id = $1 and user_id = $2`,

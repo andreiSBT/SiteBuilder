@@ -23,9 +23,12 @@ import {
 import { useDialog, useDialogOpen } from "./Dialogs";
 import { useHistory } from "./useHistory";
 import { useAccount } from "./useAccount";
-import { deleteFromCloud, forgetAccount, type SyncChange } from "@/lib/cloudSync";
+import { useInbox } from "./useInbox";
+import { deleteFromCloud, forgetAccount, outliveAccount, type SyncChange } from "@/lib/cloudSync";
+import AccountDialog from "./AccountDialog";
 import AiChat from "./AiChat";
 import FormatBar, { type Command, type SelectionState } from "./FormatBar";
+import InboxDialog from "./InboxDialog";
 import Logo from "./Logo";
 import {
   FieldList,
@@ -107,6 +110,8 @@ export default function Editor() {
   const [isFirstRun, setIsFirstRun] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showPublish, setShowPublish] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [showInbox, setShowInbox] = useState(false);
   const [externalHref, setExternalHref] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -241,17 +246,8 @@ export default function Editor() {
     });
   };
 
-  const showAccount = async () => {
+  const signOut = async () => {
     if (!user) return;
-    const out = await dialog.confirm({
-      title: `Signed in as ${user.email}`,
-      message: account.syncError
-        ? `Your sites aren't up to date in your account: ${account.syncError}`
-        : "Sites you've saved are kept in your account, so they're on any computer you sign in on. Signing out takes them off this one.",
-      confirmLabel: "Sign out",
-      cancelLabel: "Close",
-    });
-    if (!out) return;
     // Everything has to be safely there before it's taken off here.
     if (!(await sync())) {
       const anyway = await dialog.confirm({
@@ -273,6 +269,58 @@ export default function Editor() {
     }
     window.location.reload();
   };
+
+  const deleteAccount = async () => {
+    if (!user) return;
+    const ok = await dialog.confirm({
+      title: "Delete your account?",
+      message:
+        "Your messages go for good, and so do the copies of your sites in the account. Pages you put online with Live are taken down. Sites in this browser stay here. This can't be undone.",
+      confirmLabel: "Delete my account",
+      danger: true,
+    });
+    if (!ok) return;
+    const deleted = await fetch("/api/account", { method: "DELETE" }).then((r) => r.ok, () => false);
+    if (!deleted) {
+      dialog.alert({ title: "Couldn't delete it", message: "Try again in a moment." });
+      return;
+    }
+    // Only clears the cookie by now; there's no session left for it to end.
+    await account.signOut();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(outliveAccount(user.id, site)));
+    window.location.reload();
+  };
+
+  // ---- the contact form ----
+
+  const inbox = useInbox(user?.id ?? null);
+  const hasForm = site.pages.some((p) => p.blocks.some((b) => b.type === "form"));
+  // A site opened from somebody else's file still sends to them.
+  const inboxElsewhere =
+    !!site.inbox && !!inbox.inboxes && !inbox.inboxes.includes(site.inbox);
+
+  const { create: createInbox } = inbox;
+  const connecting = useRef(false);
+  const connectForm = useCallback(async () => {
+    if (connecting.current) return;
+    connecting.current = true;
+    const from = site;
+    const id = await createInbox(from.title);
+    connecting.current = false;
+    // Unless a different site has been opened while waiting.
+    if (id) {
+      setSite((s) => (s.inbox === from.inbox && s.pages[0].id === from.pages[0].id ? { ...s, inbox: id } : s));
+    }
+  }, [site, createInbox, setSite]);
+
+  // Signed in with a form on the page: nothing to ask, so just connect it.
+  // Waits for the inbox to load, which is also how we know there's a connection.
+  const needsInbox = hasForm && !site.inbox && !!inbox.inboxes;
+  useEffect(() => {
+    if (!needsInbox) return;
+    const timer = window.setTimeout(connectForm, 400);
+    return () => window.clearTimeout(timer);
+  }, [needsInbox, connectForm]);
 
   // Keep the active page pointing at something real.
   const activePage: Page = useMemo(
@@ -492,7 +540,7 @@ export default function Editor() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key !== "z" && key !== "y") return;
-      if (dialogOpen || showStart || showPreview || showPublish) return;
+      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox) return;
       // Boxes that aren't part of the site keep the browser's own undo.
       if (e.target instanceof Element && e.target.closest("[data-native-undo]")) return;
       e.preventDefault();
@@ -500,19 +548,21 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, dialogOpen, showStart, showPreview, showPublish]);
+  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox]);
 
   // Escape closes the topmost layer. A dialog handles its own Escape first, so
   // answering one doesn't also close the preview underneath.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || dialogOpen) return;
-      if (showPublish) setShowPublish(false);
+      if (showAccount) setShowAccount(false);
+      else if (showInbox) setShowInbox(false);
+      else if (showPublish) setShowPublish(false);
       else if (showPreview) setShowPreview(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showPreview, showPublish, dialogOpen]);
+  }, [showPreview, showPublish, showAccount, showInbox, dialogOpen]);
 
   /** Apply a change to the page currently being edited. */
   const updateActivePage = useCallback(
@@ -1051,7 +1101,7 @@ export default function Editor() {
             onDeleteSaved={removeSaved}
             onDuplicateSaved={copySaved}
             onOpenFile={() => fileInput.current?.click()}
-            account={account.available ? { user, onSignIn: signIn, onShow: showAccount } : null}
+            account={account.available ? { user, onSignIn: signIn, onShow: () => setShowAccount(true) } : null}
             onCancel={isFirstRun ? undefined : () => setShowStart(false)}
           />
         )}
@@ -1078,9 +1128,36 @@ export default function Editor() {
           </div>
         )}
 
+        {showAccount && user && (
+          <AccountDialog
+            email={user.email}
+            syncError={account.syncError}
+            onSignOut={signOut}
+            onDelete={deleteAccount}
+            onClose={() => setShowAccount(false)}
+          />
+        )}
+
+        {showInbox && user && (
+          <InboxDialog
+            messages={inbox.messages}
+            onRead={inbox.setRead}
+            onRemove={inbox.remove}
+            onClose={() => setShowInbox(false)}
+          />
+        )}
+
         {showPublish && (
           <PublishDialog
             site={site}
+            warning={
+              hasForm && !site.inbox
+                ? "The contact form on this site isn't connected, so nobody will be able to send it. " +
+                  (account.available
+                    ? "Sign in first, and messages will come to you here."
+                    : "It needs an account, and those aren't switched on here.")
+                : null
+            }
             onPublished={(where, record) =>
               setSite((s) => ({
                 ...s,
@@ -1183,11 +1260,21 @@ export default function Editor() {
                 Download
               </button>
             </Tip>
+            {user && (
+              <ToolbarBtn onClick={() => setShowInbox(true)}>
+                Messages
+                {inbox.unread > 0 && (
+                  <span className="ml-1.5 rounded-full bg-indigo-600 px-1.5 py-px text-[10px] font-semibold text-white">
+                    {inbox.unread}
+                  </span>
+                )}
+              </ToolbarBtn>
+            )}
             {account.available &&
               (user ? (
                 <Tip label={account.syncError ?? `Signed in as ${user.email}`}>
                   <button
-                    onClick={showAccount}
+                    onClick={() => setShowAccount(true)}
                     aria-label="Your account"
                     className={`grid h-7 w-7 place-items-center rounded-full text-xs font-semibold uppercase transition ${
                       account.syncError
@@ -1501,6 +1588,16 @@ export default function Editor() {
                       </ActionBtn>
                     </div>
                   </div>
+                  {selected.type === "form" && (
+                    <FormStatus
+                      connected={!!site.inbox}
+                      elsewhere={inboxElsewhere}
+                      signedIn={!!user}
+                      available={account.available}
+                      onSignIn={signIn}
+                      onTakeOver={connectForm}
+                    />
+                  )}
                   <FieldList
                     fields={BLOCKS[selected.type].fields}
                     values={selected.props}
@@ -1613,6 +1710,54 @@ export default function Editor() {
       </GoToPageContext.Provider>
       </ThemeContext.Provider>
     </PagesContext.Provider>
+  );
+}
+
+/** Says where a contact form's messages end up, before anybody relies on it. */
+function FormStatus({
+  connected,
+  elsewhere,
+  signedIn,
+  available,
+  onSignIn,
+  onTakeOver,
+}: {
+  connected: boolean;
+  elsewhere: boolean;
+  signedIn: boolean;
+  available: boolean;
+  onSignIn: () => void;
+  onTakeOver: () => void;
+}) {
+  const good = connected && !elsewhere;
+  const words = elsewhere
+    ? "Messages from this form go to somebody else's account."
+    : connected
+      ? "Connected. Messages turn up under Messages, at the top."
+      : signedIn
+        ? "Connecting this form to your account…"
+        : available
+          ? "Sign in to get the messages people send. Until then this form can't send anything."
+          : "This form needs an account to send to, and those aren't switched on here.";
+  const button = elsewhere && signedIn ? "Send them to me" : !connected && !signedIn && available ? "Sign in with Google" : null;
+  return (
+    <div
+      className={`mb-3.5 rounded-md border p-2.5 text-[11px] leading-relaxed ${
+        good
+          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+          : "border-amber-200 bg-amber-50 text-amber-900"
+      }`}
+    >
+      {words}
+      {button && (
+        <button
+          onClick={elsewhere ? onTakeOver : onSignIn}
+          className="mt-1.5 block font-semibold text-indigo-700 hover:underline"
+        >
+          {button}
+        </button>
+      )}
+    </div>
   );
 }
 

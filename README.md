@@ -694,6 +694,34 @@ was made from. So it can tell "newer there" from "newer here" without trusting a
 checking they're in the account. Sites that belong to someone else who signed in there are
 never touched or uploaded.
 
+**Delete my account** removes the account, the sites and messages in it, and takes down its
+live pages. Sites in the browser stay there. Uploaded pictures stay up too: they aren't tied
+to an account, so there's no telling whose they were.
+
+### The contact form
+
+A **Contact form** block sends to an inbox in your account, which you read under
+**Messages**. Being signed in with one on the page is all it takes to connect it; until then
+the panel and the Publish window both say it can't send. Nothing arrives by email yet,
+because sending email needs a domain.
+
+```
+POST /api/inbox        → makes an inbox, returns { id }
+POST /api/inbox/<id>   → a visitor's message, from any website
+GET  /api/messages     → what's been sent, for whoever is signed in
+```
+
+- **It works wherever the page is**: downloaded, on GitHub, anywhere. The inbox id is in the
+  page for all to see, but it only lets you put a message in, never read one.
+- **It isn't a real form submission.** Published pages are sandboxed, and a sandboxed page may
+  not submit forms. A script sends it instead, as `text/plain`, which a browser will post to
+  another site without asking first.
+- **Spam** is held back by a box people can't see, five messages an hour from one visitor, and
+  two hundred a day for one inbox.
+- **Every word can be changed**, the thank-you included, because not every site is in English.
+- The page sends to wherever the builder was running, so a form published from `localhost`
+  reaches nobody. Publish from the deployed one.
+
 ### Setting it up
 
 1. A Postgres database in `DATABASE_URL`: `vercel integration add neon`, then

@@ -29,3 +29,27 @@ create table if not exists live_sites (
   created_at timestamptz not null default now()
 );
 create index if not exists live_sites_user_idx on live_sites (user_id);
+
+-- Where a site's contact form sends to. The id is in the page for anyone to see:
+-- it only lets you put a message in, never read one.
+create table if not exists inboxes (
+  id text primary key,
+  user_id text not null references "user" (id) on delete cascade,
+  name text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists inboxes_user_idx on inboxes (user_id);
+
+create table if not exists messages (
+  id bigint generated always as identity primary key,
+  inbox_id text not null references inboxes (id) on delete cascade,
+  name text not null,
+  email text not null,
+  phone text not null default '',
+  body text not null,
+  -- A hash that changes daily: enough to stop a flood, no use for anything else.
+  sender text not null,
+  read_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists messages_inbox_idx on messages (inbox_id, created_at desc);

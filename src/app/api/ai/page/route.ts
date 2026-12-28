@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     const { query } = await import("@anthropic-ai/claude-agent-sdk");
     const run = query({
       prompt: `${description}\n\nReturn only JSON matching this shape, with no explanation and no code fence:
-{"title": string, "accent": "#rrggbb", "font": one of system|rounded|verdana|tahoma|futura|serif|times|palatino|garamond|mono|courier|impact|comic|brush, "blocks": [{"type": "hero"|"heading"|"text"|"image"|"button"|"features"|"footer", "heading"?: string, "subheading"?: string, "text"?: string, "buttonText"?: string, "title"?: string, "cards"?: [{"icon": string, "title": string, "body": string}], "alt"?: string, "caption"?: string}]}`,
+{"title": string, "accent": "#rrggbb", "font": one of system|rounded|verdana|tahoma|futura|serif|times|palatino|garamond|mono|courier|impact|comic|brush, "blocks": [{"type": "hero"|"heading"|"text"|"image"|"button"|"features"|"form"|"footer", "heading"?: string, "subheading"?: string, "text"?: string, "buttonText"?: string, "title"?: string, "cards"?: [{"icon": string, "title": string, "body": string}], "alt"?: string, "caption"?: string}]}`,
       options: {
         model: "claude-opus-5",
         systemPrompt: SYSTEM_PROMPT,
