@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { applyAiPage, siteToAiPage } from "@/lib/aiPage";
+import { mergeSite } from "@/lib/merge";
 import type { Site } from "@/lib/types";
 
 type Turn =
   | { who: "you"; text: string }
-  | { who: "claude"; text: string; undo?: Site };
+  | { who: "claude"; text: string; undo?: (current: Site) => Site };
 
 const SUGGESTIONS = [
   "make the headline shorter",
@@ -19,7 +20,9 @@ const SUGGESTIONS = [
  * A conversation about the page on screen.
  *
  * Every message sends the page as it stands, so Claude works from what's
- * actually there — including anything typed by hand since the last message.
+ * actually there — including anything typed by hand since the last message. The answer is
+ * merged into the page as it is when it arrives, not written over it, so typing
+ * while Claude thinks is safe.
  */
 export default function AiChat({
   site,
@@ -28,7 +31,8 @@ export default function AiChat({
 }: {
   site: Site;
   pageId: string;
-  onRevised: (site: Site) => void;
+  /** Given a change to make, rather than a site, so it lands on the latest one. */
+  onRevised: (change: (current: Site) => Site) => void;
 }) {
   const [available, setAvailable] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -72,20 +76,23 @@ export default function AiChat({
     setTurns((t) => [...t, { who: "you", text: said }]);
     setBusy(true);
 
-    const before = site;
+    const sent = site;
     try {
       const response = await fetch("/api/ai/edit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ page: siteToAiPage(site, pageId), instruction: said }),
+        body: JSON.stringify({ page: siteToAiPage(sent, pageId), instruction: said }),
       });
       const data = await response.json();
       if (!response.ok) {
         setTurns((t) => [...t, { who: "claude", text: data?.error ?? "That didn't work." }]);
         return;
       }
-      onRevised(applyAiPage(site, pageId, data.page));
-      setTurns((t) => [...t, { who: "claude", text: "Done.", undo: before }]);
+      const revised = applyAiPage(sent, pageId, data.page);
+      onRevised((current) => mergeSite(sent, revised, current, pageId));
+      // The same change backwards: takes back what Claude did and nothing else.
+      const undo = (current: Site) => mergeSite(revised, sent, current, pageId);
+      setTurns((t) => [...t, { who: "claude", text: "Done.", undo }]);
     } catch {
       setTurns((t) => [...t, { who: "claude", text: "Couldn't reach Claude." }]);
     } finally {
@@ -130,7 +137,7 @@ export default function AiChat({
               <button
                 onClick={() => {
                   onRevised(turn.undo!);
-                  setTurns((t) => [...t, { who: "claude", text: "Put back how it was." }]);
+                  setTurns((t) => [...t, { who: "claude", text: "Put back, apart from anything you've changed yourself." }]);
                 }}
                 className="ml-2 text-[11px] font-medium text-indigo-600 hover:underline"
               >

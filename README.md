@@ -28,6 +28,12 @@ It's **stateless on purpose**. Every message sends the page exactly as it stands
 than Claude remembering what it wrote last time — so anything you typed by hand in between
 counts, and the conversation can't drift away from what's actually on screen.
 
+You can keep typing while it thinks. The answer is about the page as it was when you asked,
+so `mergeSite()` (`src/lib/merge.ts`) compares that page, Claude's version and the one on
+screen, and carries over only what Claude changed. If you both changed the same words, yours
+stay. **Undo** is the same merge backwards: it takes back what Claude did and leaves
+anything you've changed yourself.
+
 Text is sent with its formatting tags intact and comes back through `sanitizeRich()`, so a
 word you bolded yourself stays bold through an edit that wasn't about it. The reply is
 checked against the same schema and mapped onto real blocks, so a change it invents can't
@@ -59,7 +65,9 @@ the deployed build either.
 Claude returns JSON, which is parsed, checked against a zod schema, and mapped onto real
 blocks with the builder's own defaults — so a field it invents is ignored rather than
 becoming a block. Every string still goes through `sanitizeRich()`, exactly like text typed
-by hand, and the block count and string lengths are capped.
+by hand, and for a page written from nothing the block count and string lengths are capped.
+An edit isn't capped: the caps used to apply there too, and asking for a shorter headline
+quietly cut a long page down to fourteen blocks.
 
 ## Templates
 
@@ -263,10 +271,10 @@ hand-edited project file can't produce a class that isn't in the stylesheet.
 
 Claude is sent the page as words and returns it as words, so a block used to come back
 with none of the looks somebody had chosen — ask for a shorter headline and your pill
-buttons went back to being rectangles. `applyAiPage` now walks the old and new block lists
-together, matching on type, and keeps everything except the handful of props Claude was
-actually shown (`AI_OWNED` in `aiPage.ts`). Blocks keep their ids through an edit too, so
-whatever was selected stays selected.
+buttons went back to being rectangles. `applyAiPage` now pairs each block with the one it
+came from — untouched ones first, then by type — and changes only the words that differ from
+what Claude was sent. A page it hands back unchanged comes out identical. Blocks keep their
+ids through an edit too, so whatever was selected stays selected.
 
 ### Moving and sizing a button on the page
 
@@ -501,6 +509,14 @@ requested: http(s) only, the hostname is resolved and refused if it lands on a p
 loopback or link-local address — including the cloud metadata address — and redirects
 aren't followed. This app's own host is allowed through by name, or pages hosted here would
 look dead during local development.
+
+### A published page can't see the builder
+
+Pages at `/site/<id>` share an address with the builder, and anyone can publish any HTML. So
+they're served with a `Content-Security-Policy: sandbox` header that leaves out
+`allow-same-origin`. Without it, a script on somebody's page could read the `localStorage` of
+whoever opened it: their saved sites, their edit keys, and any token they'd asked the
+browser to remember.
 
 ### If someone puts something bad up there
 

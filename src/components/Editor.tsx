@@ -1208,10 +1208,7 @@ export default function Editor() {
                 <AiChat
                   site={site}
                   pageId={activePage?.id ?? ""}
-                  onRevised={(next) => {
-                    setSite(next);
-                    setSelectedId(null);
-                  }}
+                  onRevised={setSite}
                 />
               ) : tab === "theme" ? (
                 <FieldList

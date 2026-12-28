@@ -10,6 +10,18 @@ height:100vh;color:#334155;text-align:center;padding:24px}p{color:#64748b;max-wi
 wrong.</p></div></body></html>`;
 
 /**
+ * What a published page is allowed to do.
+ *
+ * Anyone can publish any HTML, and it's served from the same address as the
+ * builder — so without this, a page's scripts could read the builder's
+ * localStorage: saved sites, edit keys, remembered GitHub and Vercel tokens.
+ * Leaving out `allow-same-origin` gives the page an origin of its own, with
+ * nothing in it. Never add it. Scripts are for switching pages, and popups for
+ * links opened in a new tab, which shouldn't inherit any of this.
+ */
+const SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox";
+
+/**
  * Serves a published site.
  *
  * Read with the cache off so an edit is visible immediately — a cached read can
@@ -34,6 +46,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
+        "content-security-policy": SANDBOX,
       },
     });
   } catch {

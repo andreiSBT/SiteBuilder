@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { BLOCKS, DEFAULT_THEME, FONT_OPTIONS, newBlock } from "./blocks";
-import { sanitizeRich } from "./sanitize";
+import { DEFAULT_THEME, FONT_OPTIONS, newBlock } from "./blocks";
+import { richToText, sanitizeRich } from "./sanitize";
 import { newId, slugify } from "./site";
-import type { Block, BlockType, Page, Site } from "./types";
+import type { Block, Page, Site } from "./types";
 
 /**
  * What Claude is asked to return.
@@ -40,69 +40,80 @@ export const AiPageSchema = z.object({
 });
 
 export type AiPage = z.infer<typeof AiPageSchema>;
+type AiItem = z.infer<typeof AiBlock>;
 
 export const MAX_BLOCKS = 14;
 
-/** Claude writes the words; the builder still owns what a block actually is. */
-function toBlock(item: z.infer<typeof AiBlock>): Block | null {
-  const type = item.type as BlockType;
-  if (!BLOCKS[type]) return null;
+const HEX = /^#[0-9a-f]{6}$/i;
 
-  const block = newBlock(type);
-  const clean = (value: string | undefined) =>
-    value === undefined ? undefined : sanitizeRich(value.slice(0, 2000));
-
-  const props: Record<string, unknown> = { ...block.props };
-  const set = (key: string, value: string | undefined) => {
-    if (value !== undefined) props[key] = value;
+/**
+ * The words in one of Claude's blocks, as props. Only what it actually sent.
+ *
+ * Rich fields are sanitised; plain ones are reduced to their words, because
+ * they're escaped again when rendered — sanitising "Fish & Chips" first put a
+ * visible "&amp;" on the button.
+ *
+ * `trim` caps the lengths. That's for a page written from nothing: when
+ * changing a page that exists, a cap would cut off somebody's own writing.
+ */
+function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
+  const cut = (value: string, max: number) => (trim ? value.slice(0, max) : value);
+  const words: Record<string, unknown> = {};
+  const rich = (key: string, value: string | undefined) => {
+    if (value !== undefined) words[key] = sanitizeRich(cut(value, 2000));
+  };
+  const plain = (key: string, value: string | undefined) => {
+    if (value !== undefined) words[key] = richToText(cut(value, 2000));
   };
 
-  switch (type) {
+  switch (item.type) {
     case "hero":
-      set("heading", clean(item.heading ?? item.text));
-      set("subheading", clean(item.subheading));
-      set("buttonText", clean(item.buttonText));
+      rich("heading", item.heading ?? item.text);
+      rich("subheading", item.subheading);
+      plain("buttonText", item.buttonText);
       break;
     case "heading":
     case "text":
-      set("text", clean(item.text ?? item.heading));
+      rich("text", item.text ?? item.heading);
       break;
     case "button":
-      set("text", clean(item.buttonText ?? item.text));
+      plain("text", item.buttonText ?? item.text);
       break;
     case "footer":
-      set("text", clean(item.text));
+      plain("text", item.text);
       break;
     case "image":
-      set("alt", clean(item.alt));
-      set("caption", clean(item.caption));
+      plain("alt", item.alt);
+      plain("caption", item.caption);
       break;
     case "features":
-      set("title", clean(item.title ?? item.heading));
+      plain("title", item.title ?? item.heading);
       if (item.cards?.length) {
-        props.items = item.cards.slice(0, 6).map((card) => ({
-          icon: (card.icon ?? "").slice(0, 4),
-          title: sanitizeRich(card.title.slice(0, 200)),
-          body: sanitizeRich(card.body.slice(0, 600)),
+        words.items = (trim ? item.cards.slice(0, 6) : item.cards).map((card) => ({
+          icon: cut(card.icon, 4),
+          title: sanitizeRich(cut(card.title, 200)),
+          body: sanitizeRich(cut(card.body, 600)),
         }));
       }
       break;
     case "spacer":
       break;
   }
+  return words;
+}
 
-  return { ...block, props };
+/** Claude writes the words; the builder still owns what a block actually is. */
+function toBlock(item: AiItem, trim: boolean): Block {
+  const block = newBlock(item.type);
+  return { ...block, props: { ...block.props, ...toWords(item, trim) } };
 }
 
 /** Turn what came back into a site the builder can actually open. */
 export function aiPageToSite(page: AiPage): Site {
-  const blocks = page.blocks
-    .slice(0, MAX_BLOCKS)
-    .map(toBlock)
-    .filter((b): b is Block => b !== null);
+  const blocks = page.blocks.slice(0, MAX_BLOCKS).map((item) => toBlock(item, true));
 
-  const title = sanitizeRich(page.title.slice(0, 120)) || "My New Site";
-  const accent = /^#[0-9a-f]{6}$/i.test(page.accent) ? page.accent : DEFAULT_THEME.accent;
+  const title = richToText(page.title.slice(0, 120)) || "My New Site";
+  const accent = HEX.test(page.accent) ? page.accent : DEFAULT_THEME.accent;
   const font = FONT_OPTIONS.some((o) => o.value === page.font) ? page.font : DEFAULT_THEME.font;
 
   const home: Page = {
@@ -155,45 +166,75 @@ export function siteToAiPage(site: Site, pageId: string): AiPage {
 }
 
 /**
- * The props Claude is shown, and therefore the only ones it can change. Every
- * other prop — shape, size, width, columns, card style, where a button goes —
- * belongs to whoever set it in the panel.
+ * One block after an edit: the original, with only the words Claude changed.
+ *
+ * Every other prop — shape, size, width, columns, card style, where a button
+ * goes — belongs to whoever set it in the panel. Comparing against what was
+ * sent, rather than taking the whole answer, means a block Claude left alone
+ * comes back exactly as it went out.
  */
-const AI_OWNED = ["heading", "subheading", "text", "buttonText", "title", "alt", "caption", "items"];
+function reword(original: Block, sent: AiItem, item: AiItem): Block {
+  const before = toWords(sent, false);
+  const after = toWords(item, false);
+  const props = { ...original.props };
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
+    // Cards that go missing are more likely forgotten than deleted; words that
+    // go missing were taken out, since empty ones are never sent.
+    if (key === "items" && after.items === undefined) continue;
+    props[key] = after[key] ?? "";
+  }
+  return { ...original, props };
+}
 
 /**
- * Pair each revised block with the one it came from.
- *
- * Claude is sent the page as words and returns it as words, so a block comes
- * back without any of the looks somebody chose for it. Walking the two lists
- * together and matching on type finds the block each answer is really about;
- * an inserted or deleted block just means the ones after it pair up one along.
+ * Pair each revised block with the one it came from, so it keeps its id and
+ * its looks. Untouched blocks are matched first: otherwise deleting the first
+ * of several paragraphs would hand each one's looks to its neighbour. What's
+ * left is matched on type, in order; anything unmatched is new.
  */
-function keepLooks(before: Block[], after: Block[]): Block[] {
-  const unused = [...before];
-  return after.map((block) => {
-    const at = unused.findIndex((b) => b.type === block.type);
-    if (at === -1) return block;
-    const [original] = unused.splice(at, 1);
-    const words: Record<string, unknown> = {};
-    for (const key of AI_OWNED) {
-      if (key in block.props) words[key] = block.props[key];
-    }
-    // The id comes along too, so the block stays selected through an edit.
-    return { ...original, props: { ...original.props, ...words } };
+function pairUp(before: Block[], sent: AiItem[], after: AiItem[]): Block[] {
+  const print = (item: AiItem) => JSON.stringify([item.type, toWords(item, false)]);
+  const sentPrints = sent.map(print);
+  const taken = new Set<number>();
+  const take = (matches: (i: number) => boolean) => {
+    const at = before.findIndex((_, i) => !taken.has(i) && matches(i));
+    if (at !== -1) taken.add(at);
+    return at;
+  };
+
+  const pairs = after.map((item) => {
+    const wanted = print(item);
+    return take((i) => sentPrints[i] === wanted);
+  });
+  return after.map((item, n) => {
+    const at = pairs[n] !== -1 ? pairs[n] : take((i) => before[i].type === item.type);
+    return at === -1 ? toBlock(item, false) : reword(before[at], sent[at], item);
   });
 }
 
-/** Put a revised page back, keeping everything the change wasn't about. */
+/**
+ * Put a revised page back, keeping everything the change wasn't about.
+ *
+ * `site` has to be the one Claude was sent. If it has changed since, merge the
+ * result onto the current one with `mergeSite`.
+ */
 export function applyAiPage(site: Site, pageId: string, revised: AiPage): Site {
-  const rebuilt = aiPageToSite(revised);
-  const current = site.pages.find((p) => p.id === pageId)?.blocks ?? [];
-  const blocks = keepLooks(current, rebuilt.pages[0].blocks);
+  const sent = siteToAiPage(site, pageId);
+  const title = revised.title === sent.title ? site.title : richToText(revised.title);
   return {
     ...site,
-    title: rebuilt.title,
-    theme: { ...site.theme, accent: rebuilt.theme.accent, font: rebuilt.theme.font },
-    pages: site.pages.map((page) => (page.id === pageId ? { ...page, blocks } : page)),
+    title: title || site.title,
+    theme: {
+      ...site.theme,
+      accent: HEX.test(revised.accent) ? revised.accent : site.theme.accent,
+      font: revised.font,
+    },
+    pages: site.pages.map((page) =>
+      page.id === pageId
+        ? { ...page, blocks: pairUp(page.blocks, sent.blocks, revised.blocks) }
+        : page
+    ),
   };
 }
 
