@@ -33,13 +33,16 @@ export default function TextField({
     if (value === lastEmitted.current) return;
     if (document.activeElement === el) return;
     el.innerHTML = richToHtml(value, { paragraphs: multiline });
-    lastEmitted.current = value;
+    // As it would be emitted, so leaving the box untouched isn't an edit — which
+    // would put a step in the undo history that does nothing, and wipe redo.
+    lastEmitted.current = sanitizeRich(el.innerHTML);
   }, [value, multiline]);
 
   const emit = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const clean = sanitizeRich(el.innerHTML);
+    if (clean === lastEmitted.current) return;
     lastEmitted.current = clean;
     onChange(clean);
   }, [onChange]);

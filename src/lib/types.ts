@@ -57,10 +57,17 @@ export type Site = {
   /** Keyed by host: "vercel", "github". Travels with the project. */
   published?: Record<string, PublishedRecord>;
   pages: Page[];
+  /** For search results and link previews. Empty means "work it out from the page". */
+  description?: string;
+  shareImage?: string;
+  /** An emoji for the browser tab. */
+  icon?: string;
 };
 
 export type Field =
   | { key: string; label: string; type: "text" | "textarea" | "color" | "link" }
+  // A picture: uploaded, or an address typed by hand.
+  | { key: string; label: string; type: "image" }
   // Text that can carry inline formatting: bold, colour, size, font.
   | { key: string; label: string; type: "rich" }
   // A link to one of this site's pages, or a URL typed by hand.

@@ -73,6 +73,12 @@ export function migrate(raw: unknown): Site {
       ? (r.published as Site["published"])
       : undefined;
 
+  // Left off entirely when missing, so an old project comes through unchanged.
+  const about: Pick<Site, "description" | "shareImage" | "icon"> = {};
+  for (const key of ["description", "shareImage", "icon"] as const) {
+    if (typeof r[key] === "string") about[key] = r[key];
+  }
+
   if (Array.isArray(r.pages) && r.pages.length > 0) {
     const pages = (r.pages as Page[]).map((p, i) => ({
       id: typeof p?.id === "string" ? p.id : newId("page"),
@@ -80,7 +86,7 @@ export function migrate(raw: unknown): Site {
       slug: typeof p?.slug === "string" && p.slug ? p.slug : slugify(p?.name ?? `page-${i + 1}`),
       blocks: Array.isArray(p?.blocks) ? p.blocks : [],
     }));
-    return { title, theme, nav, published, pages };
+    return { title, theme, nav, published, ...about, pages };
   }
 
   if (Array.isArray(r.blocks)) {
@@ -89,9 +95,10 @@ export function migrate(raw: unknown): Site {
       theme,
       nav,
       published,
+      ...about,
       pages: [{ id: newId("page"), name: "Home", slug: "home", blocks: r.blocks as Block[] }],
     };
   }
 
-  return { ...base, title, theme, nav, published };
+  return { ...base, title, theme, nav, published, ...about };
 }

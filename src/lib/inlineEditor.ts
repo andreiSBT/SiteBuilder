@@ -63,6 +63,18 @@ export function inlineEditorScript(): string {
     if (e.key === "Escape") field.blur();
   });
 
+  // The browser's own undo only knows about typing, and forgets even that each
+  // time this document is replaced. The app remembers everything, so ask it.
+  document.addEventListener("keydown", function (e) {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    var key = e.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    e.preventDefault();
+    var active = document.activeElement;
+    if (active && active.blur) active.blur();
+    parent.postMessage({ type: "sb:history", redo: key === "y" || e.shiftKey }, "*");
+  });
+
   document.addEventListener("paste", function (e) {
     var field = fieldOf(e.target);
     if (!field) return;

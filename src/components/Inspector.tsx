@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 import { DEFAULT_THEME, normalizeUrl } from "@/lib/blocks";
 import ColorPicker from "./ColorPicker";
+import ImageField from "./ImageField";
 import Select from "./Select";
 import TextField from "./TextField";
 import { Tip } from "./Tooltip";
@@ -165,6 +166,14 @@ function FieldInput({
 
     case "list":
       return <ListField field={field} value={value} path={path} onChange={onChange} />;
+
+    case "image":
+      return (
+        <div>
+          {label}
+          <ImageField value={String(value ?? "")} onChange={onChange} />
+        </div>
+      );
 
     case "pagelink":
       return (

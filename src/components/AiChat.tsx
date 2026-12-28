@@ -157,6 +157,7 @@ export default function AiChat({
 
       <div className="mt-2 border-t border-slate-100 pt-2">
         <textarea
+          data-native-undo
           value={instruction}
           autoComplete="off"
           disabled={busy}

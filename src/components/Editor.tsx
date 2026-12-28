@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BLOCKS, BLOCK_ORDER, FONT_OPTIONS, applyBox, newBlock } from "@/lib/blocks";
 import { exportHtml, previewHtml } from "@/lib/render";
+import { pageTouched } from "@/lib/history";
+import { uploadImage } from "@/lib/uploadImage";
 import { copyText } from "@/lib/clipboard";
 import { canShareByLink, encodeSiteLink } from "@/lib/shareLink";
 import { recallKey, updateLiveSite } from "@/lib/liveClient";
@@ -17,6 +19,7 @@ import {
   type SavedProject,
 } from "@/lib/projects";
 import { useDialog, useDialogOpen } from "./Dialogs";
+import { useHistory } from "./useHistory";
 import AiChat from "./AiChat";
 import FormatBar, { type Command, type SelectionState } from "./FormatBar";
 import Logo from "./Logo";
@@ -54,6 +57,13 @@ const THEME_FIELDS: Field[] = [
   { key: "lineHeight", label: "Line spacing (%)", type: "number", min: 110, max: 220, step: 5 },
 ];
 
+/** How the site looks from outside. Blank ones are worked out from the page. */
+const ABOUT_FIELDS: Field[] = [
+  { key: "description", label: "Describe the site in a sentence", type: "textarea" },
+  { key: "shareImage", label: "Picture for shared links", type: "image" },
+  { key: "icon", label: "Emoji for the browser tab", type: "text" },
+];
+
 /** Write a value at "heading" or "items.0.title" without mutating anything. */
 function setByPath(props: Block["props"], path: string, value: unknown): Block["props"] {
   const parts = path.split(".");
@@ -80,7 +90,7 @@ function rewriteLinks(value: unknown, from: string, to: string): unknown {
 }
 
 export default function Editor() {
-  const [site, setSite] = useState<Site>(emptySite);
+  const { site, setSite, openSite, undoTo, redoTo, stepBack, stepForward } = useHistory(emptySite);
   const [activePageId, setActivePageId] = useState<string>("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<"block" | "theme" | "claude">("block");
@@ -144,6 +154,7 @@ export default function Editor() {
   const dragInFrame = useRef(false);
   const [draggingInFrame, setDraggingInFrame] = useState(false);
   const dialogOpen = useDialogOpen();
+  const [addingPicture, setAddingPicture] = useState(false);
 
   // Restore the last session, if there is one. localStorage doesn't exist while
   // this renders on the server, so it can't be read in a state initialiser.
@@ -155,7 +166,7 @@ export default function Editor() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        setSite(migrate(JSON.parse(saved)));
+        openSite(migrate(JSON.parse(saved)));
         restored = true;
       }
     } catch {
@@ -167,7 +178,7 @@ export default function Editor() {
       setShowStart(true);
     }
     setLoaded(true);
-  }, []);
+  }, [openSite]);
 
   // Autosave.
   useEffect(() => {
@@ -187,6 +198,76 @@ export default function Editor() {
     () => site.pages.find((p) => p.id === activePageId) ?? site.pages[0],
     [site.pages, activePageId]
   );
+
+  /** One step back or forward, showing the page it happened on. */
+  const step = useCallback(
+    (redo: boolean) => {
+      const target = redo ? redoTo : undoTo;
+      if (!target || dragInFrame.current) return;
+      // Whatever holds the caret won't take new text while it does, here or in
+      // the frame — so let go of it, and let the preview be rebuilt.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      editingInFrame.current = false;
+      rebuildWhenDone.current = false;
+      skipPreviewRebuild.current = false;
+      const page = pageTouched(site, target);
+      if (page) setActivePageId(page);
+      if (redo) stepForward();
+      else stepBack();
+    },
+    [site, undoTo, redoTo, stepBack, stepForward]
+  );
+
+  /** A picture dropped on the page: into the image it landed on, or a new one. */
+  const pageId = activePage?.id;
+  const addPicture = useCallback(
+    async (file: Blob, blockId: string | null) => {
+      setAddingPicture(true);
+      try {
+        const src = await uploadImage(file);
+        const fresh = newBlock("image");
+        // The default description is of the default picture.
+        fresh.props = { ...fresh.props, src, alt: "" };
+        setSite((s) => ({
+          ...s,
+          pages: s.pages.map((page) => {
+            if (page.id !== pageId) return page;
+            const at = page.blocks.findIndex((b) => b.id === blockId);
+            const next = [...page.blocks];
+            if (next[at]?.type === "image") {
+              next[at] = { ...next[at], props: { ...next[at].props, src } };
+            } else {
+              next.splice(at === -1 ? next.length : at + 1, 0, fresh);
+            }
+            return { ...page, blocks: next };
+          }),
+        }));
+      } catch (e) {
+        dialog.alert({
+          title: "That picture didn't go on",
+          message: e instanceof Error ? e.message : "Try again in a moment.",
+        });
+      } finally {
+        setAddingPicture(false);
+      }
+    },
+    [pageId, setSite, dialog]
+  );
+
+  // A file dropped just outside the page would otherwise be opened by the
+  // browser, in place of the app.
+  useEffect(() => {
+    const ignore = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    };
+    window.addEventListener("dragover", ignore);
+    window.addEventListener("drop", ignore);
+    return () => {
+      window.removeEventListener("dragover", ignore);
+      window.removeEventListener("drop", ignore);
+    };
+  }, []);
+
   // Clicks inside the preview: select a block, or follow a nav link.
   useEffect(() => {
     function onMessage(e: MessageEvent) {
@@ -267,6 +348,12 @@ export default function Editor() {
           rebuildWhenDone.current = false;
           setRebuildTick((tick) => tick + 1);
         }
+      } else if (data?.type === "sb:history") {
+        step(!!data.redo);
+      } else if (data?.type === "sb:file") {
+        if (data.file instanceof Blob) {
+          addPicture(data.file, typeof data.block === "string" ? data.block : null);
+        }
       } else if (data?.type === "sb:blocks") {
         frameBlocks.current = Array.isArray(data.blocks) ? data.blocks : [];
       } else if (data?.type === "sb:sel") {
@@ -295,7 +382,7 @@ export default function Editor() {
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [setSite, step, addPicture]);
 
   useEffect(() => {
     if (externalHref === null) return;
@@ -317,6 +404,23 @@ export default function Editor() {
     };
   }, [externalHref, dialog]);
 
+  // Undo and redo. The frame has its own copy of this, because a key pressed in
+  // there is never heard out here.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      if (dialogOpen || showStart || showPreview || showPublish) return;
+      // Boxes that aren't part of the site keep the browser's own undo.
+      if (e.target instanceof Element && e.target.closest("[data-native-undo]")) return;
+      e.preventDefault();
+      step(key === "y" || e.shiftKey);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [step, dialogOpen, showStart, showPreview, showPublish]);
+
   // Escape closes the topmost layer. A dialog handles its own Escape first, so
   // answering one doesn't also close the preview underneath.
   useEffect(() => {
@@ -336,7 +440,7 @@ export default function Editor() {
         ...s,
         pages: s.pages.map((p) => (p.id === (activePage?.id ?? "") ? fn(p) : p)),
       })),
-    [activePage]
+    [activePage, setSite]
   );
 
   const blocks = activePage?.blocks ?? [];
@@ -503,7 +607,9 @@ export default function Editor() {
         return;
       }
       const parsed = migrate(raw);
-      setSite(parsed);
+      openSite(parsed);
+      // Or nothing after this would be autosaved until the next reload.
+      setIsFirstRun(false);
       setProjectId(null);
       localStorage.removeItem(CURRENT_KEY);
       setShowStart(false);
@@ -550,7 +656,7 @@ export default function Editor() {
   };
 
   const openSaved = (project: SavedProject) => {
-    setSite(project.site);
+    openSite(project.site);
     setProjectId(project.id);
     localStorage.setItem(CURRENT_KEY, project.id);
     setActivePageId(project.site.pages[0].id);
@@ -750,7 +856,7 @@ export default function Editor() {
   );
 
   const startFrom = (next: Site) => {
-    setSite(next);
+    openSite(next);
     setProjectId(null);
     localStorage.removeItem(CURRENT_KEY);
     setActivePageId(next.pages[0].id);
@@ -866,6 +972,15 @@ export default function Editor() {
           </div>
         )}
 
+        {addingPicture && (
+          <div
+            role="status"
+            className="fixed bottom-5 left-1/2 z-[120] -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-lg"
+          >
+            Adding your picture…
+          </div>
+        )}
+
         {showPublish && (
           <PublishDialog
             site={site}
@@ -903,6 +1018,12 @@ export default function Editor() {
           />
 
           <div className="ml-auto flex items-center gap-2">
+            <ToolbarIcon title="Undo" disabled={!undoTo} onClick={() => step(false)}>
+              <TurnArrow />
+            </ToolbarIcon>
+            <ToolbarIcon title="Redo" disabled={!redoTo} onClick={() => step(true)}>
+              <TurnArrow forward />
+            </ToolbarIcon>
             <div className="flex rounded-md border border-slate-200 p-0.5">
               {(["desktop", "mobile"] as const).map((d) => (
                 <button
@@ -1005,6 +1126,7 @@ export default function Editor() {
                       <input
             autoComplete="off"
                         autoFocus
+                        data-native-undo
                         defaultValue={page.name}
                         onBlur={(e) => {
                           renamePage(page.id, e.target.value);
@@ -1211,13 +1333,27 @@ export default function Editor() {
                   onRevised={setSite}
                 />
               ) : tab === "theme" ? (
-                <FieldList
-                  fields={THEME_FIELDS}
-                  values={site.theme as unknown as Record<string, unknown>}
-                  onChange={(key, value) =>
-                    setSite((s) => ({ ...s, theme: { ...s.theme, [key]: value } }))
-                  }
-                />
+                <>
+                  <FieldList
+                    fields={THEME_FIELDS}
+                    values={site.theme as unknown as Record<string, unknown>}
+                    onChange={(key, value) =>
+                      setSite((s) => ({ ...s, theme: { ...s.theme, [key]: value } }))
+                    }
+                  />
+                  <h3 className="mt-5 border-t border-slate-100 pt-4 text-sm font-semibold">
+                    When it&apos;s shared
+                  </h3>
+                  <p className="mb-3 mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                    What search engines and chat apps show. Leave the first two blank and
+                    they come from your first page.
+                  </p>
+                  <FieldList
+                    fields={ABOUT_FIELDS}
+                    values={site as unknown as Record<string, unknown>}
+                    onChange={(key, value) => setSite((s) => ({ ...s, [key]: value }))}
+                  />
+                </>
               ) : selected ? (
                 <>
                   {/* The selected block's own controls, so you never have to go
@@ -1394,20 +1530,42 @@ function ToolbarBtn({ children, onClick }: { children: React.ReactNode; onClick:
   );
 }
 
+/** Drawn rather than typed: the arrow characters are unreadable in some fonts. */
+function TurnArrow({ forward }: { forward?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className={`h-4 w-4 ${forward ? "-scale-x-100" : ""}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M5.5 3 2.5 6l3 3M2.5 6h7a3.75 3.75 0 0 1 0 7.5H6" />
+    </svg>
+  );
+}
+
 function ToolbarIcon({
   children,
   onClick,
   title,
+  disabled,
 }: {
   children: React.ReactNode;
   onClick: () => void;
   title: string;
+  disabled?: boolean;
 }) {
   return (
     <Tip label={title}>
       <button
         onClick={onClick}
-        className="grid h-7 w-7 place-items-center rounded-md border border-slate-200 text-xs text-slate-600 transition hover:bg-slate-50"
+        disabled={disabled}
+        aria-label={title}
+        className="grid h-7 w-7 place-items-center rounded-md border border-slate-200 text-xs text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-30"
       >
         {children}
       </button>

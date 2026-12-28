@@ -54,8 +54,10 @@ src/lib/templates.ts  the start-screen templates
 src/components/Editor.tsx   the whole app — state lives here
 src/lib/inlineEditor.ts     runs *inside* the preview iframe, never in an export
 src/lib/dragBlocks.ts       ditto — dragging blocks up and down the page
+src/lib/dropPictures.ts     ditto — dropping a picture file on the page
 src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
-src/app/api/…         ai/, publish/, site/, check/
+src/lib/history.ts    undo and redo; src/lib/merge.ts puts AI edits onto a changed page
+src/app/api/…         ai/, publish/, site/, image/, check/
 ```
 
 `Editor.tsx` holds `site` state and passes it down; there is no store, no context for it,
@@ -74,10 +76,13 @@ throws the caret to the start. Edits arriving from the frame skip exactly one re
 selecting a block moves the outline by `postMessage` rather than re-rendering.
 
 **The preview is sandboxed and the app cannot reach into it.** The two halves talk by
-`postMessage`: `sb:edit`, `sb:sel`, `sb:move` and `sb:box` come out, `sb:cmd` goes in.
+`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:history` and `sb:file` come out, `sb:cmd` goes in.
 `allow-popups` and `allow-modals` are deliberately not granted. Anything that drags must
 bracket itself with `sb:dragging`, or the app will replace the document mid-drag and take
 away the handle the pointer is holding.
+
+**Opening a site is `openSite()`, changing one is `setSite()`.** `setSite()` adds to the undo
+history; opening a different site through it would let ⌘Z bring the old one back over it.
 
 **The preview's editor-only CSS comes after the site's own.** `[data-edit]` matches real
 site elements — a button's text is edited in place, so the button *is* `[data-edit]` — and

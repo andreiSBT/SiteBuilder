@@ -1,7 +1,9 @@
-import { BLOCKS, FONT_STACKS, esc } from "./blocks";
+import { BLOCKS, FONT_STACKS, esc, normalizeUrl } from "./blocks";
 import { boxHandlesScript } from "./boxHandles";
 import { blockDragScript } from "./dragBlocks";
+import { dropPicturesScript } from "./dropPictures";
 import { inlineEditorScript } from "./inlineEditor";
+import { richToText } from "./sanitize";
 import type { Page, Site } from "./types";
 
 /** The stylesheet that ships with every exported site. */
@@ -317,6 +319,61 @@ function routingScript(site: Site): string {
 `;
 }
 
+/** The first words on the site worth showing somebody who hasn't opened it. */
+function firstWords(site: Site): string {
+  for (const block of site.pages[0]?.blocks ?? []) {
+    const text = richToText(
+      block.type === "hero" ? block.props.subheading : block.type === "text" ? block.props.text : ""
+    );
+    if (text) return text;
+  }
+  return "";
+}
+
+/** Search results cut off around here, so cut it at a word instead. */
+function shorten(text: string, max = 160): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length)}…`;
+}
+
+/**
+ * What a search engine or a chat app shows about the site before anyone opens it.
+ *
+ * Anything left blank is taken from the page, because most people will never
+ * fill these in and a bare link is what they'd get for it.
+ */
+function aboutTags(site: Site): string {
+  const description = shorten(site.description?.trim() || firstWords(site));
+  const firstPicture = site.pages[0]?.blocks.find((b) => b.type === "image" && b.props.src);
+  const image = normalizeUrl(site.shareImage?.trim() || firstPicture?.props.src);
+  const tags = [
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:title" content="${esc(site.title)}">`,
+  ];
+  if (description) {
+    tags.push(
+      `<meta name="description" content="${esc(description)}">`,
+      `<meta property="og:description" content="${esc(description)}">`
+    );
+  }
+  // Whoever fetches this has no page to resolve a relative address against.
+  if (/^https?:\/\//i.test(image)) {
+    tags.push(
+      `<meta property="og:image" content="${esc(image)}">`,
+      `<meta name="twitter:card" content="summary_large_image">`
+    );
+  }
+  // One emoji can be several characters long, so count what's seen instead.
+  const typed = site.icon?.trim() ?? "";
+  const icon = [...new Intl.Segmenter().segment(typed)][0]?.segment;
+  if (icon) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">${esc(icon)}</text></svg>`;
+    tags.push(`<link rel="icon" href="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`);
+  }
+  return tags.join("\n");
+}
+
 /** Marks the block of JSON that lets a finished page be opened again. */
 export const PROJECT_TAG = "sitebuilder-project";
 
@@ -388,6 +445,7 @@ ${pageBlocks(page, site, false)}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(site.title)}</title>
+${aboutTags(site)}
 <style>
 ${siteCss(site)}
 </style>
@@ -540,7 +598,7 @@ ${navHtml(site, page.slug)}<main>
 ${pageBlocks(page, site, true)}
     </section>
 </main>
-${inlineEditorScript()}${blockDragScript()}${boxHandlesScript()}<script>
+${inlineEditorScript()}${dropPicturesScript()}${blockDragScript()}${boxHandlesScript()}<script>
 (function () {
   /*
    * Put the page back where it was.

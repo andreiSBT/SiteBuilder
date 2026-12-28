@@ -26,7 +26,7 @@ export function externalLinkPrompt(href: string) {
   const openable = isOpenable(href);
 
   return {
-    title: "This button points outside your site",
+    title: "This goes outside your site",
     confirmLabel: openable ? "Yes, open it" : "Close",
     cancelLabel: "No, stay here",
     hideCancel: !openable,
@@ -39,7 +39,7 @@ export function externalLinkPrompt(href: string) {
         <p className="mt-2 text-xs leading-relaxed text-slate-500">
           {openable
             ? "Do you want to open it in a new tab? Your site stays where it is."
-            : "Give the button a link in the panel on the right, then try again."}
+            : "Give it somewhere to go, then try again."}
         </p>
       </>
     ),

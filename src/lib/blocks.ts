@@ -391,9 +391,9 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
     type: "image",
     name: "Image",
     icon: "▣",
-    description: "A picture from a URL",
+    description: "A picture of yours, or one from the web",
     fields: [
-      { key: "src", label: "Image URL", type: "link" },
+      { key: "src", label: "Picture", type: "image" },
       { key: "alt", label: "Description (for screen readers)", type: "text" },
       { key: "caption", label: "Caption", type: "text" },
       { key: "rounded", label: "Rounded corners", type: "select", options: [

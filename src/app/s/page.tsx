@@ -4,6 +4,21 @@ import { useEffect, useState } from "react";
 import { decodeSiteLink } from "@/lib/shareLink";
 
 /**
+ * Opens links that leave the site in a tab of their own.
+ *
+ * The site is inside a frame here, and most websites refuse to be shown in one,
+ * so following a link in place gets a blank or broken page.
+ */
+const LINKS_OUT = `<script>
+document.addEventListener("click", function (e) {
+  var link = e.target.closest && e.target.closest("a[href]");
+  if (!link || !/^https?:/i.test(link.getAttribute("href"))) return;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+}, true);
+</script>`;
+
+/**
  * Shows a site that arrived inside a link.
  *
  * The page is rendered in a sandboxed frame from a blob URL, never written into
@@ -25,7 +40,7 @@ export default function SharedSitePage() {
           setFailed(true);
           return;
         }
-        objectUrl = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+        objectUrl = URL.createObjectURL(new Blob([html + LINKS_OUT], { type: "text/html" }));
         setUrl(objectUrl);
       })
       .catch(() => {
@@ -56,7 +71,7 @@ export default function SharedSitePage() {
     <iframe
       title="Shared site"
       src={url}
-      sandbox="allow-scripts allow-popups"
+      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       className="h-screen w-screen border-0"
     />
   );

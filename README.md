@@ -338,6 +338,46 @@ every `data:` URL, and every attempt to close the attribute early ends up as pla
 sanitiser is the last line of defence and must not depend on a caller having tidied up
 first — and `blocks.ts` imports *this* file, so the dependency can only point one way.
 
+The address box couldn't be clicked into for a while. The bar cancels every mouse press so
+that pressing **B** doesn't take the caret out of the page, and that cancelled the press on
+the box too — so what you typed replaced the words you'd selected. Anything you type in
+is now let through. If you add another box to the bar, it has to be an `<input>` to count.
+
+### Undo
+
+⌘Z and ⇧⌘Z (or Ctrl, or the arrows in the toolbar) step through the last hundred changes,
+wherever the caret is. `src/lib/history.ts` keeps the old `Site` objects; they share
+everything that didn't change, so keeping them is cheap.
+
+- **Changes to the same thing in quick succession are one step**, so a dragged slider isn't
+  forty. A long run of typing is still broken up every few seconds. Adding, deleting and
+  moving always get a step each.
+- **Being published isn't undone.** That wouldn't take the page down, only forget its address.
+- **Opening another site starts afresh**, so undo can't bring the last one back over it.
+- The frame has to listen for the keys as well, since the app never hears a key pressed in it.
+- Boxes that aren't part of the site — the chat, the link address — are marked
+  `data-native-undo` and keep the browser's own.
+
+### Your own pictures
+
+Choose one in the panel, or drop it on the page: onto an image to replace it, anywhere else
+to add one. The browser shrinks it first (`src/lib/uploadImage.ts`), which also removes the
+location a phone writes into its photos. GIFs go up as they are, or they'd stop moving.
+
+```
+POST /api/image   → stores the picture, returns { url }
+GET  /image/<id>  → serves it
+```
+
+They're in the same private Blob store, under `images/<day>/`, rather than inside the
+project: `localStorage` holds about 5MB, which is one or two photos. What a file is gets
+decided by its first bytes, never its name, because an SVG or HTML file served from here
+could run scripts. The public site takes 60 pictures a day from one visitor and 600 in all.
+
+The address points at wherever the builder was running. A picture added on
+`localhost` **won't show for anyone else**, so add pictures on the deployed one.
+`vercel blob del images/…` removes one; copies can stay cached for a week.
+
 ### Preview no longer jumps to the top
 
 Any change the frame didn't make itself replaces the whole preview document, and a fresh
@@ -531,6 +571,13 @@ vercel blob del sites/<id>.html      # take one down
 If it's ever a real problem, Vercel's Firewall can rate-limit `/api/site` without touching
 the rest of the app.
 
+### What a shared link looks like
+
+The **Theme** tab ends with a description, a picture and an emoji for the browser tab. They
+become the tags search engines and chat apps read. Left blank, the description is the
+first words on the page and the picture is its first picture, since most people will never
+fill them in.
+
 ### The address is remembered
 
 Publishing used to show the link once, and closing the dialog lost it. A site now keeps
@@ -716,7 +763,7 @@ That's it — the palette button, the edit form and the export all appear on the
 
 ### Field types you can use
 
-`text` · `textarea` · `link` (a plain URL) · `pagelink` (dropdown of your pages, or a
+`text` · `textarea` · `link` (a plain URL) · `image` (upload, or a URL) · `pagelink` (dropdown of your pages, or a
 custom URL) · `color` · `select` (needs `options`) · `number` (a slider; takes
 `min`/`max`/`step`) · `list` (a repeater, like the feature cards)
 

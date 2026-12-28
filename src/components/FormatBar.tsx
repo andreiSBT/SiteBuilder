@@ -115,7 +115,13 @@ export default function FormatBar({
     <div
       className="fixed z-[95] flex flex-col"
       style={{ top, left }}
-      onMouseDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => {
+        // Pressing a button mustn't take the caret out of the page. A box you
+        // type in has to be let through, though: cancelling that press left the
+        // address box impossible to click into, so a link could only ever go to
+        // one of the site's own pages.
+        if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+      }}
     >
       <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
         <ToolButton label="Bold" disabled={nothingSelected} onClick={() => exec("bold")}>
@@ -201,12 +207,15 @@ export default function FormatBar({
             Where it goes
           </label>
           <input
+            data-native-undo
+            autoFocus
+            aria-label="Where the link goes"
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
             spellCheck={false}
             value={href}
-            placeholder="https://… or an email address"
+            placeholder="example.com or an email address"
             onChange={(e) => setHref(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") apply();
