@@ -87,6 +87,10 @@ that looked right and ignored every click.
 The toolbar keeps what's used all the time: undo, redo, phone size, Preview and Publish.
 Everything else is behind the dots, which get a red spot when there's a message waiting.
 
+**Pricing** on the home page is only for show: three plans in `Pricing.tsx`, with nothing behind
+them that charges anybody or checks what they're on. Free lists what works today. The other two
+say they're coming, and their buttons say so again.
+
 ## Templates
 
 The home page has eight templates, or Blank, and **Home** in the toolbar goes back to it any

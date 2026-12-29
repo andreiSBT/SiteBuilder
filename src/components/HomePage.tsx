@@ -7,6 +7,7 @@ import { timeAgo, type SavedProject } from "@/lib/projects";
 import type { Site } from "@/lib/types";
 import AiStarter from "./AiStarter";
 import Logo from "./Logo";
+import Pricing from "./Pricing";
 import { Tip } from "./Tooltip";
 
 const THUMB_WIDTH = 1100; // the width we pretend the page is, before scaling down
@@ -44,8 +45,9 @@ type Props = {
   } | null;
 };
 
-const showTemplates = () =>
-  document.getElementById("templates")?.scrollIntoView({ behavior: "smooth", block: "start" });
+const show = (id: string) =>
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+const showTemplates = () => show("templates");
 
 /** The front door: what this is, your sites, and somewhere to start. */
 export default function HomePage({
@@ -77,6 +79,10 @@ export default function HomePage({
               <UnreadBadge count={account.unread} />
             </HeaderLink>
           )}
+          {/* No room for it on a phone, where it's a flick down the page anyway. */}
+          <span className="hidden sm:block">
+            <HeaderLink onClick={() => show("pricing")}>Pricing</HeaderLink>
+          </span>
           <HeaderLink onClick={onSettings}>Settings</HeaderLink>
           {account && (
             <HeaderLink onClick={account.user ? account.onShow : account.onSignIn}>
@@ -194,6 +200,8 @@ export default function HomePage({
             </dl>
           </div>
         </section>
+
+        <Pricing onStart={showTemplates} />
       </main>
 
       <footer className="border-t border-slate-200">
@@ -257,7 +265,7 @@ function HeaderLink({ children, onClick }: { children: React.ReactNode; onClick:
   return (
     <button
       onClick={onClick}
-      className="rounded-md px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+      className="whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium sm:px-3 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
     >
       {children}
     </button>
