@@ -148,7 +148,8 @@ actually rendered in a shrunken iframe, so there's nothing to regenerate.
 
 `askBlocky()` answers what it's sure of with ordinary code, and `BlockyChat.tsx` sends the rest to
 Claude. A pattern in `blocky.ts` must match a **whole** piece of a request; one that matches part
-of it will do the wrong thing confidently. What Claude is told about blocks is generated from
+of it will do the wrong thing confidently. `blockyHears.ts` is the looser one, for when there is no
+Claude: it turns clues into requests `blocky.ts` knows. Try changes to it on messy, lower-case messages. What Claude is told about blocks is generated from
 `BLOCKS`, so a new option needs nothing, but a new block needs a line in `WORDS` in `aiPage.ts`.
 If the app changes, change what `blockyKnows.ts` says about it.
 

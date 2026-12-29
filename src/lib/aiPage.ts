@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BLOCK_ORDER, BLOCKS, BOX_KEYS, DEFAULT_THEME, FONT_OPTIONS, boxKey, cleanTheme, newBlock } from "./blocks";
-import { KNOWS } from "./blockyKnows";
+import { CANNOT, KNOWS } from "./blockyKnows";
 import { richToText, sanitizeRich } from "./sanitize";
 import { newId, slugify } from "./site";
 import type { Block, BlockType, Field, Page, Site, Theme } from "./types";
@@ -430,7 +430,7 @@ better-looking page, do it properly.
 can't tell what they want. If they asked a question rather than for a change, answer it there and
 return the page untouched. If they want something the blocks can't do, say so and offer the nearest
 thing. True things about the app:
-${KNOWS.map((k) => `- ${k.say}`).join("\n")}`;
+${[...KNOWS, ...CANNOT.filter((k) => !/translat|one page at a time/i.test(k.say))].map((k) => `- ${k.say}`).join("\n")}`;
 
 export const SYSTEM_PROMPT = `${THE_APP}
 

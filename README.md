@@ -26,9 +26,22 @@ There are two halves to it, and which one answers is the interesting part.
 moving and removing blocks, colours, fonts, layout, exact wording, and questions about the app
 itself. It's ordinary code, so it's instant, it's free, and it works with nothing switched on.
 
-Being sure matters more than being clever. Every pattern has to account for the *whole* piece,
+It has two ways of listening. The first knows requests, like "move the questions up", and is
+always the one to try. Being sure matters more than being clever. Every pattern has to account for the *whole* piece,
 or "make the headline blue" would turn the site blue. What it can't follow comes back in
-`missed`: Claude gets it if there's a Claude, and otherwise Blocky says so.
+`missed`, and Claude gets it if there's a Claude.
+
+If there isn't, `blockyHears.ts` has a go. Nobody types requests. They type "its too crowded i
+cant breathe" and "take that photo off i hate it". I had 160 messages like that written, by
+Claude pretending to be teenagers and café owners, and the first way of listening understood 11.
+So the second listens for clues: something to do, a part of the page (going by what a block
+*says* as well as what it is), and how they feel about it. It puts up with slang and typos,
+remembers what "it" was, and gives a choice when it isn't sure. It got 121 of another 160 it had
+never seen. It never runs when Claude is on, because a guess is a guess.
+
+Doing the opposite is worse than doing nothing. The spelling corrector once read "ive deleted
+all the photos" as "delete all the photos", and did. A word that's only a different ending of
+one it knows is left alone now.
 
 `src/lib/blockyWrites.ts` is where its words come from. It works out what sort of site this is
 from sixteen it knows, and has a few decent things to say about each. Sentences you wrote

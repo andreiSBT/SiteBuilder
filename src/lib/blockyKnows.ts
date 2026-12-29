@@ -4,9 +4,57 @@
  * One list, used twice: matched against questions here, and handed to Claude as
  * facts, so the two can't tell people different things.
  */
+/** Things people ask for that a page of blocks can't do, and the nearest thing that can. */
+export const CANNOT: { ask: RegExp; say: string }[] = [
+  {
+    ask: /\b(newsletter|mailing list|collect (?:\w+ )?emails|subscribe)\b/i,
+    say: "There's no mailing list here. A contact form is the nearest thing: say in its heading that people can write to join, and their addresses turn up under Messages.",
+  },
+  {
+    ask: /\b((?:words|text|writing|title|name) (?:\w+ ){0,3}(?:on top of|over|on) (?:\w+ ){0,2}(?:picture|photo|it)|(?:picture|photo) (?:\w+ ){0,3}(?:behind|as the background)|background (?:picture|photo|image)|(?:picture|photo) on one side)\b/i,
+    say: "Words and pictures sit one above the other here, not on top of each other or side by side. I can make the top fill the screen and put a big picture right under it.",
+  },
+  {
+    ask: /\b(cart|checkout|basket|(?:can|could|want to|to) (?:i |we |you )?sell|vouchers?|sell (?:\w+ ){0,4}online|(?:take|pay|paying|payments?|order(?:ing)?|orders) (?:\w+ ){0,4}(?:online|card|website|site|paypal|apple pay)|online (?:shop|store|orders?|ordering|payments?)|delivery app|deposits?)\b/i,
+    say: "There's no shopping cart or online payment here. The nearest thing is a price list, with a button that goes to a shop or payment page you have somewhere else, or a contact form for orders.",
+  },
+  {
+    ask: /\b(play (?:\w+ ){0,2}(?:music|songs?|sounds?)|music (?:\w+ ){0,3}(?:play|background|opens?|loads?)|background music|sound effects?|add (?:some )?music)\b/i,
+    say: "I can't make the page play music. You could add a video block that goes to your song.",
+  },
+  {
+    ask: /\b(translat\w+|(?:in|into) (?:spanish|french|german|italian|romanian|portuguese|polish|dutch|turkish|arabic|chinese|japanese|welsh|another language|other languages?)|two languages|language button)\b/i,
+    say: "Translating is more than I can do on my own. Click the words to type them in another language, and set the site's language in Settings.",
+  },
+  {
+    ask: /\b(animat\w+|confetti|snow(?:ing|flakes)?|move around|spin(?:ning)?|bounc\w+|fly in|slide in|sparkl\w+|flash(?:ing)?|games?(?! ?ing)|cursor|pop ?ups?)\b/i,
+    say: "Things that move, pop up or play aren't something the blocks can do. I can make it bolder, though. Try “make it look cool”.",
+  },
+  {
+    ask: /\b(google map|(?:a|the|interactive) map|map (?:of|to|with|showing|so))\b/i,
+    say: "I can't put a live map on the page. I can add a part on how to find you, and a button can go to your place on a map site.",
+  },
+  {
+    ask: /\b(instagram feed|insta feed|twitter feed|facebook feed|(?:show|link up|connect|pull in|sync) (?:\w+ ){0,3}(?:insta\w*|facebook|twitter|tiktok)|live ?chat|chat ?bot|chat box|comments?(?: section)?|log ?ins?|password|members? (?:area|only)|like button|follower\w*)\b/i,
+    say: "The page can't do that by itself. A button can go to your Instagram, Facebook or anywhere else, and a contact form lets people write to you.",
+  },
+  {
+    ask: /\b(order (?:me|us)|print (?:me|us|\d+|some|the|out|my|our)|printed|business cards|flyers|leaflets|posters?|homework|call (?:my|the)|phone (?:my|the)|book me|email (?:my|the|all|every)\w*|post (?:it|this|on)|run (?:my|our|some) ads?|advert\w*)\b/i,
+    say: "That's outside what I can do. I only build the page you're looking at, and I'm good at that.",
+  },
+  {
+    ask: /\b(calendar|live availability|time ?slots?|see (?:which|what) tables|booking system|opentable)\b/i,
+    say: "There's no live calendar here. A contact form works for bookings: people send the day and time, and you write back.",
+  },
+  {
+    ask: /\b((?:separate|another|new|second|extra|different|own|other) (?:\w+ )?pages?|pages? (?:just )?for (?:the |our |my )?\w+|add (?:a )?pages?)\b/i,
+    say: "I work on one page at a time. Press “+ Add page” at the top left to make another, then ask me to fill it.",
+  },
+];
+
 export const KNOWS: { ask: RegExp; say: string }[] = [
   {
-    ask: /\b(publish|go live|online|share (?:it|my|the)|web address|link to my)\b/i,
+    ask: /\b(publish|go(?:es)? live|live|online|(?:on|onto) the (?:internet|web|net)|out there|share (?:it|my|the)|web address|link to my)\b/i,
     say: "Press Publish at the top right. You get a short address straight away, and publishing again updates that same page.",
   },
   {
@@ -18,7 +66,7 @@ export const KNOWS: { ask: RegExp; say: string }[] = [
     say: "Press Ctrl+Z, or ⌘Z on a Mac. Everything I do can be undone too, with the button under my message.",
   },
   {
-    ask: /\b(save|saved|lose|saving)\b/i,
+    ask: /\b(save|saved|lose|saving|remember|close (?:the|this|my))\b/i,
     say: "Your site is kept in this browser as you work. Auto-save is in Settings, and signing in keeps a copy in your account for other computers.",
   },
   {
@@ -50,6 +98,70 @@ export const KNOWS: { ask: RegExp; say: string }[] = [
     say: "Click any words on the page and type. What you see is the site itself.",
   },
 ];
+
+/** Matched only against questions that nothing above answered. */
+KNOWS.unshift(
+  {
+    ask: /\b(myself|always have to|without you|by hand|on my own)\b/i,
+    say: "You can do all of it yourself. Click any words to change them, click a block for its choices, and use the Theme tab for colours and fonts.",
+  },
+  {
+    ask: /\b(start (?:over|again|afresh)|from scratch|delete everything|wipe it)\b/i,
+    say: "Press Home at the top left and choose Blank, or tell me there what you're making. Save this one first if you want to keep it.",
+  },
+  {
+    ask: /\b((?:did|have) you (?:just )?(?:do|done|change|changed)|where did|disappeared|has gone|it was there)\b/i,
+    say: "What I changed is in my messages here, each with its own Undo. Ctrl+Z, or ⌘Z on a Mac, goes back a step at a time too.",
+  },
+  {
+    ask: /\b(what happens when|(?:click|press|tap)(?:s|ing)? (?:\w+ )?button)\b/i,
+    say: "Click the button on the page, and choose where it goes in the Block tab: one of your pages, a web address, an email or a phone number.",
+  },
+  {
+    ask: /\b(free|pay|paying|cost\w*|price of (?:this|the app)|how much is (?:this|it)|charge\w*|subscription|expensive|a month|money)\b/i,
+    say: "It's free to use right now, and nothing here charges you. The paid plans on the home page aren't switched on yet.",
+  },
+  {
+    ask: /\b(google|search engines?|seo|people find|show up|findable|come up when)\b/i,
+    say: "Once it's published, search engines can find it by themselves, though it can take days or weeks. In Settings you can write the description they show.",
+  },
+  {
+    ask: /\b(how many (?:people|visitors|views|customers)|visitors|views|stats|statistics|who(?:s| has|s been)? (?:visited|looked|seen|looking))\b/i,
+    say: "I can't count visitors yet. What people send through your contact form turns up under Messages.",
+  },
+  {
+    ask: /\b(slow|broken|not working|doesnt work|isnt working|wont (?:work|load|open|save|let)|keeps? (?:crashing|freezing)|bug|glitch\w*|stuck|frozen)\b/i,
+    say: "Sorry about that. Try reloading the page: your work is kept in this browser. If something looks wrong after a change, Ctrl+Z or ⌘Z takes it back.",
+  },
+  {
+    ask: /\b(phone (?:someone|you|if)|who do i (?:phone|call|ring|ask|speak)|support|help ?line|real person|human|someone to (?:help|talk))\b/i,
+    say: "There's nobody to ring, but I'm always here. If a change goes wrong, Undo takes it back, and your published page stays up.",
+  },
+  {
+    ask: /\b(phones?|mobile|tablet|ipad)\b/i,
+    say: "Your site fits itself to phones on its own. The phone button at the top shows you how it'll look.",
+  },
+  {
+    ask: /\b(logo|favicon|icon)\b/i,
+    say: "Add an Image block and choose your logo in the Block tab, or drop the file onto the page. The little picture in the browser tab is in Settings.",
+  },
+  {
+    ask: /\b(who can see|private|secret|public|anyone (?:see|find)|everyone see|safe|steal|copy it)\b/i,
+    say: "Nobody sees it until you publish. After that, anyone with the address can. Settings can ask search engines to leave it out.",
+  },
+  {
+    ask: /\b((?:work|edit|do) (?:on )?(?:it |this )?(?:together|with)|my (?:friend|mate|brother|sister|wife|husband|partner|son|daughter|staff) (?:\w+ ){0,2}(?:edit|change|help|work)|two people|same time)\b/i,
+    say: "Only one person can work on a site at a time for now. You can download it as a file from the ⋯ menu and send it to somebody.",
+  },
+  {
+    ask: /\b(other (?:computer|laptop|phone)|different (?:computer|laptop|phone)|(?:at|from) (?:home|work|school)|another (?:computer|device|laptop)|account|sign ?in|log ?in)\b/i,
+    say: "Sign in, and your saved sites are there on any computer. Without that, they stay in this browser.",
+  },
+  {
+    ask: /\b(delete (?:the|my) (?:whole )?(?:site|website|account)|take (?:it|the site) (?:down|offline)|unpublish|close (?:it|the site))\b/i,
+    say: "To take a site off the internet, press Publish and take it down there. To delete it for good, use the ✕ on its card on the home page.",
+  },
+);
 
 export const ABOUT_ME =
   "I can add, move and remove blocks, change colours, fonts and layout, and write words for your page. Try “add a contact form”, “make it dark green” or “move the questions up”.";

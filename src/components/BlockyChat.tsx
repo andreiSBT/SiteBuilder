@@ -16,6 +16,8 @@ type Turn = {
   text: string;
   undo?: (current: Site) => Site;
   undone?: boolean;
+  /** Things they might have meant. */
+  options?: string[];
 };
 
 /** Things worth asking for on this page, rather than the same four every time. */
@@ -67,6 +69,8 @@ export default function BlockyChat({
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const count = useRef(0);
+  /** What we were just talking about, for "make it bigger" and "again". */
+  const last = useRef<{ id: string | null; text: string | null }>({ id: null, text: null });
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -87,7 +91,7 @@ export default function BlockyChat({
   const blocks = site.pages.find((p) => p.id === pageId)?.blocks ?? [];
 
   const add = (turn: Omit<Turn, "id">) => setTurns((t) => [...t, { ...turn, id: ++count.current }]);
-  const reply = (text: string, undo?: Turn["undo"]) => add({ who: "blocky", text, undo });
+  const reply = (text: string, undo?: Turn["undo"], options?: string[]) => add({ who: "blocky", text, undo, options });
 
   /** Put a change on the page, and hand back the same change backwards. */
   const change = (before: Site, after: Site) => {
@@ -106,11 +110,13 @@ export default function BlockyChat({
     setTyped("");
     add({ who: "you", text: said });
 
-    const own = askBlocky({ site, pageId, selectedId: selected?.id ?? null, text: said, n: anyNumber(), canAsk: claude });
+    const own = askBlocky({ site, pageId, selectedId: selected?.id ?? null, text: said, lastId: last.current.id, lastText: last.current.text, n: anyNumber(), canAsk: claude });
+    if (own.show) last.current.id = own.show;
+    if (own.site && !/^(?:again|more|another)\b/i.test(said)) last.current.text = said;
     if (own.undo) {
-      const last = turns.findLast((turn) => turn.undo && !turn.undone);
-      if (last) takeBack(last);
-      reply(last ? "Put back, apart from anything you've changed yourself." : "I haven't changed anything yet. Ctrl+Z, or ⌘Z on a Mac, takes back your own changes.");
+      const latest = turns.findLast((turn) => turn.undo && !turn.undone);
+      if (latest) takeBack(latest);
+      reply(latest ? "Put back, apart from anything you've changed yourself." : "I haven't changed anything yet. Ctrl+Z, or ⌘Z on a Mac, takes back your own changes.");
       return;
     }
     // All of it goes to Claude if any of it does, or the two would each do half
@@ -118,15 +124,7 @@ export default function BlockyChat({
     if (own.missed.length === 0 || !claude) {
       const undo = own.site ? change(site, own.site) : undefined;
       if (own.show) onShow(own.show, !!own.site);
-      const sorry = own.missed.map((m) => `“${m}”`).join(" or ");
-      reply(
-        own.missed.length === 0
-          ? own.say
-          : own.say
-            ? `${own.say} I didn't get ${sorry}, though.`
-            : "I don't know how to do that one yet. I'm good at adding, moving and removing blocks, colours, fonts and layout. Try “add a contact form” or “make it dark green”.",
-        undo
-      );
+      reply(own.say, undo, own.options);
       return;
     }
 
@@ -149,7 +147,10 @@ export default function BlockyChat({
       const undo = changed ? change(site, revised) : undefined;
       const before = new Map(blocks.map((b) => [b.id, JSON.stringify(b)]));
       const first = revised.pages.find((p) => p.id === pageId)?.blocks.find((b) => before.get(b.id) !== JSON.stringify(b));
-      if (first) onShow(first.id, true);
+      if (first) {
+        onShow(first.id, true);
+        last.current.id = first.id;
+      }
       reply(data.reply?.trim() || (changed ? "Done." : "I left it as it was. Can you say it another way?"), undo);
     } catch {
       reply("I couldn't get through. Check your connection and try again.");
@@ -198,6 +199,19 @@ export default function BlockyChat({
                     <p className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-md bg-slate-100 px-3 py-2 text-xs leading-relaxed text-slate-800">
                       {turn.text}
                     </p>
+                    {turn === latest && turn.options && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {turn.options.map((option) => (
+                          <button
+                            key={option}
+                            onClick={() => send(option)}
+                            className="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-left text-[11px] font-medium text-indigo-700 transition hover:border-indigo-400 hover:bg-indigo-50"
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {turn.undo && (
                       <button
                         onClick={() => takeBack(turn)}

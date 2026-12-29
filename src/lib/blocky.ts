@@ -1,5 +1,6 @@
 import { BLOCKS, FONT_OPTIONS } from "./blocks";
-import { ABOUT_ME, KNOWS } from "./blockyKnows";
+import { hear, plainly, type Act } from "./blockyHears";
+import { ABOUT_ME, CANNOT, KNOWS } from "./blockyKnows";
 import { briefOf, readBrief, writeBlock, writeProps, writeSite, writeTopic, type Brief } from "./blockyWrites";
 import { richToText, sanitizeRich } from "./sanitize";
 import { aboveFooter, keepFootersLast } from "./site";
@@ -18,6 +19,9 @@ export type Asked = {
   pageId: string;
   selectedId: string | null;
   text: string;
+  /** The block the last answer was about, and what was asked: "make it bigger", "again". */
+  lastId?: string | null;
+  lastText?: string | null;
   /** Any number. Another one gives other words. */
   n: number;
   /** Claude is there to ask, so writing about something particular can go to it. */
@@ -34,6 +38,8 @@ export type Answer = {
   undo?: boolean;
   /** The bits it didn't follow. */
   missed: string[];
+  /** Things they might have meant, to choose from. */
+  options?: string[];
 };
 
 type Step = { say: string; site?: Site; show?: string; undo?: boolean };
@@ -85,7 +91,7 @@ const typeOf = (word: string): BlockType | null =>
 
 const PART = "(?: (?:block|section|part|area))?";
 const THE = "(?:the |my |that |this |our )?";
-const REF = `(?:it|this|that|(?:the |this |that |my )?selected(?: block| one)?|${THE}(?:first |last |second )?(?:${BLOCK})${PART}|this block|that block|this section)`;
+const REF = `(?:#[\\w-]+|it|this|that|(?:the |this |that |my )?selected(?: block| one)?|${THE}(?:first |last |second )?(?:${BLOCK})${PART}|this block|that block|this section)`;
 const whole = (pattern: string) => new RegExp(`^(?:${pattern})$`, "i");
 
 const RULES = {
@@ -106,22 +112,25 @@ const RULES = {
   corners: whole(`(?:make |use |give (?:it|me) |i want )?(?:${THE}corners )?(?:more |much )?(rounder|rounded|round|softer|square|squarer|sharp|sharper|straight)(?: (?:corners|edges))?`),
   space: whole(`(?:(?:make|give|add|use|leave) )?(?:it |me |the page |everything )?(?:a bit |a little |some )?(more|less|extra)(?: (?:space|spacing|room|air|gap))(?: (?:between|around) .*)?|(?:make (?:it|the page|everything) )?(?:a bit |more )?(tighter|roomier|airier|spacious|compact)`),
   wide: whole("(?:make )?(?:it|the page|the site|everything) (?:a bit |much )?(wider|narrower)"),
-  align: whole(`(?:cent(?:er|re)|align|put|move|make)(?: (everything|all|it|this|${THE}(?:headline|hero|${BLOCK})${PART}))?(?: (?:to|on|in))?(?: the)? ?(left|right|cent(?:er|re)d?|middle)?`),
-  size: whole(`make (it|this|${THE}(?:headline|main title|hero title|${BLOCK}))(?: text)? (?:a bit |a little |much |even )?(bigger|larger|huge|smaller|tiny)`),
+  align: whole(`(?:cent(?:er|re)|align|put|move|make)(?: (everything|all|it|this|#[\\w-]+|${THE}(?:headline|hero|${BLOCK})${PART}))?(?: (?:to|on|in))?(?: the)? ?(left|right|cent(?:er|re)d?|middle)?`),
+  size: whole(`make (#[\\w-]+|it|this|${THE}(?:headline|main title|hero title|${BLOCK}))(?: text)? (?:a bit |a little |much |even )?(bigger|larger|huge|smaller|tiny)`),
   hero: whole(`(?:make|give|turn|use|change)?(?: ?${THE}(?:hero|top|banner|top section|first section))(?: (?:a|to|to a|be|with a|have a|into a))? ?(taller|tall|full ?screen|fill the (?:whole )?screen|shorter|compact|normal|gradient|plain|tint(?:ed)?)(?: (?:background|height))?`),
   columns: whole(`(?:make|put|show|set|use)?(?: ?${THE}(?:cards|features|feature grid|gallery|pictures|photos))?(?: (?:in|into|to|as|have|with))? ?(one|two|three|four|1|2|3|4) (?:columns?|per row|in a row|across|next to each other)`),
   // "call it", never just "call": "call us on 0123" is not a name for the site.
   rename: whole("(?:call|name|rename) (?:it|this|the (?:site|website)|my (?:site|website))(?: to)? [\"“']?(.+?)[\"”']?|(?:change|set) (?:the |my )?(?:site|website)(?:'s)? (?:name|title) to [\"“']?(.+?)[\"”']?"),
   ink: whole(`(?:make|turn|colou?r|paint|change|set) ${THE}(headline|main title|subtitle|headings?|text|title)(?: colou?r)?(?: (?:to|into|in|be))? (${COLOUR}|white)`),
   words: whole(`(?:change|set|make|turn) ${THE}(headline|main title|subtitle|heading|button(?: text)?|footer|text)(?: (?:to|say|to say|into|read))* [\"“'](.+)[\"”']|(?:change|set) ${THE}(headline|main title|subtitle|button text|footer) to (.+)`),
-  another: whole(`(?:re-?write|re-?word|re-?do|improve|change|try another|write|give me (?:a |an )?(?:new|another|different)|another|new|write (?:a )?(?:new|better|another)) ?(?:me )?(?:a )?(?:new |better |another )?${THE}(headline|main title|subtitle|text|words|paragraph|writing|cards|questions)`),
+  another: whole(`(?:re-?write|re-?word|re-?do|improve|change|try another|write|give me (?:a |an )?(?:new|another|different)|another|new|write (?:a )?(?:new|better|another|other)) ?(?:me )?(?:a )?(?:new |better |another |other )?${THE}(headline|main title|subtitle|text|words|paragraph|writing|cards|questions)`),
   page: /^(?:make|build|create|write|design)(?: me)? (?:a |an |the |my |this |whole |new )*(?:site|website|web ?page|page|homepage) (?:for|about|of) .+/i,
 };
 
 const PLEASE = /^(?:(?:please|hey|hi|ok|okay|now|just|also|then|and|so|blocky|can you|could you|would you|will you|can we|let's|i want you to|i'd like you to|i would like you to)[\s,]+)+/i;
 
 const tidy = (s: string) =>
-  s.replace(/\s+/g, " ").trim().replace(PLEASE, "").replace(/[\s,]*(?:please|thanks|thank you|now)?[\s.!?]*$/i, "").trim();
+  s.replace(/\s+/g, " ").trim().replace(PLEASE, "")
+    .replace(/[\s,]*(?:please|thanks|thank you)?[\s.!?]*$/i, "")
+    // "Make it dark now" can lose its last word. A button that says "Order now" can't.
+    .replace(/^(?!.*(?:\b(?:says?|saying|labell?ed)\b|\bbutton\b.*\bto\b))(.*?)[\s,]+now$/i, "$1").trim();
 
 const isQuestion = (s: string) => /^(?:how|where|what|why|when|who|which|can i|do i|does|is |are |should|will )/i.test(s);
 
@@ -146,10 +155,11 @@ function step(asked: Asked, text: string, brief: Brief): Step | null {
   const withTheme = (theme: Partial<Theme>): Site => ({ ...site, theme: { ...site.theme, ...theme } });
   const withProps = (id: string, props: Record<string, unknown>) =>
     withBlocks(blocks.map((b) => (b.id === id ? { ...b, props: { ...b.props, ...props } } : b)));
-  const picked = blocks.find((b) => b.id === selectedId);
+  const picked = blocks.find((b) => b.id === selectedId) ?? blocks.find((b) => b.id === asked.lastId);
   const nameOf = (b: Block) => BLOCKS[b.type]?.name.toLowerCase() ?? "block";
 
   const find = (ref: string): Block | undefined => {
+    if (ref.startsWith("#")) return blocks.find((b) => b.id === ref.slice(1));
     const words = ref.toLowerCase().replace(/^(?:the|my|that|this|our) /, "").replace(/ (?:block|section|part|area|one)$/, "");
     if (/^(?:it|this|that|selected|block|section)$/.test(words)) return picked;
     const type = typeOf(words.replace(/^(?:first|second|last) /, ""));
@@ -187,15 +197,14 @@ function step(asked: Asked, text: string, brief: Brief): Step | null {
   }
 
   if (RULES.page.test(text)) {
-    if (blocks.length > 0) {
-      return canAsk ? null : { say: "This page already has things on it, and I don't want to write over them. Add an empty page, or start from the home page, and ask me there." };
-    }
     if (canAsk) return null;
     const written = writeSite(text, n);
     const next = withBlocks(written.pages[0].blocks);
     const untitled = /^(?:my new site|untitled)?$/i.test(site.title.trim());
     return {
-      say: "Here's a first go. I guessed the details, so read it through and change whatever isn't right.",
+      say: blocks.length
+        ? "I started the page again for that. If you wanted the old one, Undo brings all of it back."
+        : "Here's a first go. I guessed the details, so read it through and change whatever isn't right.",
       site: { ...next, title: untitled ? written.title : site.title, theme: { ...site.theme, ...(site.pages.length === 1 ? written.theme : {}) } },
       show: written.pages[0].blocks[0].id,
     };
@@ -425,6 +434,8 @@ function step(asked: Asked, text: string, brief: Brief): Step | null {
 
   if ((m = text.match(RULES.rename))) {
     const name = (m[1] ?? m[2]).trim().slice(0, 120);
+    // "Film Club and make everything yellow" is a name and then something else.
+    if (/\s(?:and|then|but)\s+(?:make|add|change|put|remove|delete|move|give|get|turn|can|also)\b/i.test(name)) return null;
     return { say: `It's called ${name} now.`, site: { ...site, title: name } };
   }
 
@@ -446,25 +457,260 @@ function pieces(text: string): string[] {
   });
 }
 
+/** A whole new look, chosen to go together. The words and the blocks stay as they are. */
+const STYLES: Record<string, { say: string; theme: Partial<Theme>; hero: Record<string, unknown>; cards: string }> = {
+  elegant: { say: "Made it more elegant: quiet colours, a classic heading font and plenty of room.", theme: { accent: "#8a6a3b", bg: "#fbf9f5", text: "#231f1a", muted: "#7b7266", font: "garamond", headingFont: "garamond", radius: 2, spacing: 44, maxWidth: 900 }, hero: { style: "plain", height: "tall", align: "center", buttonShape: "square", buttonVariant: "outline" }, cards: "plain" },
+  bold: { say: "Made it bold: dark, bright accents and big loud headings.", theme: { accent: "#7c3aed", ...DARK, font: "system", headingFont: "impact", radius: 6, spacing: 34 }, hero: { style: "gradient", height: "tall", align: "left", buttonShape: "square" }, cards: "outline" },
+  fun: { say: "Made it more fun: a cheerful colour, round corners and a friendly font.", theme: { accent: "#db2777", bg: "#fffbf5", text: "#2b1b33", muted: "#7a6a80", font: "rounded", headingFont: "", radius: 26, spacing: 32 }, hero: { style: "gradient", height: "tall", align: "center", buttonShape: "pill" }, cards: "shadow" },
+  professional: { say: "Made it look more professional: a steady blue, clean type and tidy cards.", theme: { accent: "#1e4e8c", ...LIGHT, font: "system", headingFont: "", radius: 6, spacing: 32, maxWidth: 940 }, hero: { style: "tint", height: "normal", align: "left", buttonShape: "rounded" }, cards: "outline" },
+  cosy: { say: "Made it warmer: cream background, earthy colour and softer corners.", theme: { accent: "#a8512b", bg: "#fbf5ea", text: "#2f2218", muted: "#7d6b5a", font: "serif", headingFont: "palatino", radius: 14, spacing: 32 }, hero: { style: "tint", height: "tall", align: "center", buttonShape: "pill" }, cards: "filled" },
+  retro: { say: "Gave it a retro look.", theme: { accent: "#c2410c", bg: "#fdf0d5", text: "#2d1e12", muted: "#7a5f45", font: "courier", headingFont: "impact", radius: 0, spacing: 28 }, hero: { style: "tint", height: "tall", align: "center", buttonShape: "square" }, cards: "outline" },
+  modern: { say: "Made it cleaner and more modern: more room, fewer colours, simple shapes.", theme: { accent: "#111827", ...LIGHT, font: "system", headingFont: "futura", radius: 10, spacing: 44, maxWidth: 960 }, hero: { style: "plain", height: "tall", align: "left", buttonShape: "pill" }, cards: "plain" },
+};
+/** For "it's boring", which says what's wrong and not what would be right. */
+const FRESH = ["fun", "bold", "modern", "cosy", "elegant"];
+
+/** "family run; three generations" → "Family run. Three generations." */
+const sentences = (facts: string) =>
+  facts
+    .split(/\s*;\s*/)
+    .filter(Boolean)
+    .map((f) => `${f.charAt(0).toUpperCase()}${f.slice(1)}`.replace(/[.!?]*$/, "."))
+    .join(" ");
+
+/** Carry out one thing that was heard. */
+function act(asked: Asked, todo: Act, brief: Brief): Step | null {
+  if (typeof todo === "string") return step({ ...asked, canAsk: false }, todo, brief);
+  const { site, pageId, n } = asked;
+  const blocks = site.pages.find((p) => p.id === pageId)?.blocks ?? [];
+  const withBlocks = (next: Block[]): Site =>
+    keepFootersLast({ ...site, pages: site.pages.map((p) => (p.id === pageId ? { ...p, blocks: next } : p)) });
+  const withProps = (id: string, props: Record<string, unknown>) =>
+    withBlocks(blocks.map((b) => (b.id === id ? { ...b, props: { ...b.props, ...props } } : b)));
+  const block = "id" in todo ? blocks.find((b) => b.id === todo.id) : undefined;
+
+  switch (todo.do) {
+    case "say":
+      return { say: todo.say, show: todo.show };
+    case "restyle": {
+      const names = todo.style === "any" ? FRESH.filter((name) => STYLES[name].theme.accent !== site.theme.accent) : [todo.style];
+      const style = STYLES[names[Math.abs(Math.floor(n)) % names.length]];
+      const next = withBlocks(
+        blocks.map((b) =>
+          b.type === "hero" ? { ...b, props: { ...b.props, ...style.hero } } : b.type === "features" ? { ...b, props: { ...b.props, cardStyle: style.cards } } : b
+        )
+      );
+      return { say: todo.style === "any" ? `${style.say} Not your thing? Ask again for another.` : style.say, site: { ...next, theme: { ...site.theme, ...style.theme } } };
+    }
+    case "swap": {
+      const a = blocks.findIndex((b) => b.id === todo.a);
+      const b = blocks.findIndex((x) => x.id === todo.b);
+      if (a < 0 || b < 0) return null;
+      const next = [...blocks];
+      [next[a], next[b]] = [next[b], next[a]];
+      return { say: `Swapped the ${BLOCKS[blocks[a].type].name.toLowerCase()} and the ${BLOCKS[blocks[b].type].name.toLowerCase()}.`, site: withBlocks(next), show: todo.a };
+    }
+    case "words": {
+      if (!block) return null;
+      const rich = BLOCKS[block.type].fields.some((f) => f.key === todo.key && f.type === "rich");
+      return {
+        say: todo.key === "buttonSize" ? "Changed the size of the button." : todo.words ? `It says “${todo.words}” now.` : `Took out the ${{ buttonText: "button", subheading: "line under the headline", heading: "headline" }[todo.key] ?? "words"}.`,
+        site: withProps(block.id, { [todo.key]: rich ? sanitizeRich(todo.words) : todo.words }),
+        show: block.id,
+      };
+    }
+    case "put": {
+      const fresh = writeBlock(todo.kind, brief, n);
+      fresh.props.text = sanitizeRich(todo.words);
+      const by = blocks.findIndex((b) => b.id === todo.by);
+      const at = by === -1 ? aboveFooter(blocks) : by + (todo.after ? 1 : 0);
+      return { say: todo.kind === "button" ? `Added a button that says “${todo.words}”. Click it to choose where it goes.` : `Added “${todo.words}”.`, site: withBlocks([...blocks.slice(0, at), fresh, ...blocks.slice(at)]), show: fresh.id };
+    }
+    case "replace": {
+      if (!block) return null;
+      const find = new RegExp(todo.from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+      // Only words people read. Swapping "left" for "right" mustn't touch the layout.
+      const swap = (value: unknown, key: string): unknown =>
+        typeof value === "string"
+          ? /^(?:heading|subheading|text|title|body|name|detail|price|question|caption|label|buttonText)$/.test(key) ? value.replace(find, () => sanitizeRich(todo.to)) : value
+          : Array.isArray(value)
+            ? value.map((v) => swap(v, key))
+            : value && typeof value === "object"
+              ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, swap(v, k)]))
+              : value;
+      return { say: `Changed “${todo.from}” to “${todo.to}”.`, site: withProps(block.id, swap(block.props, "") as Record<string, unknown>), show: block.id };
+    }
+    case "about": {
+      const heading = writeBlock("heading", brief, n);
+      const body = writeBlock("text", brief, n);
+      heading.props.text = sanitizeRich(todo.topic.charAt(0).toUpperCase() + todo.topic.slice(1));
+      const facts = sentences(todo.facts);
+      body.props.text = sanitizeRich(facts || `A sentence or two about ${todo.topic} goes here.`);
+      const at = blocks.findIndex((b) => b.type === "form" || b.type === "footer");
+      const end = at === -1 ? blocks.length : at;
+      return {
+        say: facts ? "Added a part about that, in your own words." : "I made a place for it, but you know that story and I don't. Click the words to write it, or tell me: “a bit about our dog Rex, he sleeps by the fire”.",
+        site: withBlocks([...blocks.slice(0, end), heading, body, ...blocks.slice(end)]),
+        show: heading.id,
+      };
+    }
+    case "contrast": {
+      const ink = isDark(/^#[0-9a-f]{6}$/i.test(site.theme.bg) ? site.theme.bg : "#ffffff") ? DARK : LIGHT;
+      return { say: "Made the words stand out from the background.", site: { ...site, theme: { ...site.theme, text: ink.text, muted: ink.muted } } };
+    }
+    case "write": {
+      // Their own facts first, as sentences. Those are the part nobody else could write.
+      const facts = sentences(todo.from);
+      const words = sanitizeRich([facts, richToText(writeProps("text", { ...brief, said: [] }, n).text as string)].filter(Boolean).join("\n\n"));
+      const say = facts ? "Wrote it around what you told me. Read it through, and change anything that isn't you." : "Here's a start. Tell me a few facts, like “write about us: family run, three generations”, and I'll put them in.";
+      if (block) return { say, site: withProps(block.id, { text: words }), show: block.id };
+      const fresh = writeBlock("text", brief, n);
+      fresh.props.text = words;
+      return { say, site: withBlocks([...blocks.slice(0, aboveFooter(blocks)), fresh, ...blocks.slice(aboveFooter(blocks))]), show: fresh.id };
+    }
+    case "length": {
+      if (!block) return null;
+      if (todo.longer) {
+        const more = String(writeProps("text", { ...brief, said: [] }, n).text);
+        return { say: "Added a bit more. Change whatever doesn't fit.", site: withProps(block.id, { text: `${String(block.props.text)}\n\n${more}` }), show: block.id };
+      }
+      const key = block.type === "hero" ? "heading" : "text";
+      const now = String(block.props[key] ?? "");
+      const plain = richToText(now).trim();
+      const short =
+        block.type === "hero"
+          ? plain.split(/\s*[,:;–—]\s*|\s+(?:and|with|for)\s+/)[0]
+          : // Half the sentences, from the front: people put the point first.
+            (() => {
+              const all = plain.match(/[^.!?]+[.!?]+/g) ?? [];
+              return all.slice(0, Math.ceil(all.length / 2)).join("").trim();
+            })();
+      if (!short || short === plain) return { say: "That's about as short as I can make it without losing the point. Click it to trim it yourself.", show: block.id };
+      return { say: "Cut it down. Undo brings the rest back.", site: withProps(block.id, { [key]: sanitizeRich(short) }), show: block.id };
+    }
+    case "reading": {
+      const usual: Partial<Record<BlockType, number>> = { hero: 48, heading: 28, text: 17 };
+      const next = blocks.map((b) => {
+        const size = Number(b.props.size) || usual[b.type];
+        if (!usual[b.type] || !size || (todo.bigger && b.type === "hero")) return b;
+        return { ...b, props: { ...b.props, size: Math.round(size * (todo.bigger ? 1.2 : 0.83)) } };
+      });
+      return { say: todo.bigger ? "Made the writing bigger." : "Made the writing smaller.", site: withBlocks(next) };
+    }
+    case "reach": {
+      const foot = blocks.find((b) => b.type === "footer");
+      const links = [
+        ...(todo.phone ? [{ label: todo.phone, href: `tel:${todo.phone.replace(/[^\d+]/g, "")}` }] : []),
+        ...(todo.email ? [{ label: todo.email, href: `mailto:${todo.email}` }] : []),
+      ];
+      const kinds = links.map((l) => l.href.slice(0, 4));
+      const say = `Put ${links.map((l) => l.label).join(" and ")} at the bottom. ${todo.phone ? "Tapping it on a phone rings you." : "Pressing it starts an email to you."}`;
+      if (foot) {
+        const kept = (Array.isArray(foot.props.links) ? (foot.props.links as { label: string; href: string }[]) : []).filter((l) => !kinds.includes(String(l?.href).slice(0, 4)));
+        return { say, site: withProps(foot.id, { links: [...links, ...kept] }), show: foot.id };
+      }
+      const fresh = writeBlock("footer", brief, n);
+      fresh.props.links = links;
+      return { say, site: withBlocks([...blocks, fresh]), show: fresh.id };
+    }
+  }
+}
+
+/** Short and friendly, with nothing in it to do. */
+const CHATTY = /^(?:(?:hi+|hey+|hello+|yo+|hiya|alright|oi|sup|cheers|thanks?|thank you|ta|nice|great|cool|perfect|love(?:ly)?|brilliant|amazing|awesome|sick|wow|ok(?:ay)?|good|lol|haha+|legend|pal|mate|bro|bye|night|morning|afternoon|evening|you|there|anyone|this|is|its|it|looks?|that|thats|so|much|a|lot|actually|really|very|well|done|job|work|wicked|for|the|help|star|are|what|your|name|who|robot|real|person|how|doing|to|be|honest|fab|spot|on|much|better|now|all|i|like|today|grand|ace|smashing|super|ideal|lush|class|fantastic|happy|with|beautiful|pretty|excellent|fine) ?)+$/;
+const GREETS = /\b(?:hi+|hey+|hello+|yo+|hiya|alright|oi|sup|anyone there|you there|morning|afternoon|evening)\b/;
+const PLEASED = /\b(?:cheers|thanks?|ta|nice|great|cool|perfect|love|lovely|brilliant|amazing|awesome|sick|wow|good|lol|haha+|legend|star|wicked|fab|spot on|well done|better|grand|ace|smashing|super|fantastic|beautiful|excellent|fine)\b/;
+
+/** An answer that changes nothing: a chat, a question, or something the app can't do. */
+function talk(said: string): string | null {
+  const text = plainly(said).replace(/[?!.,]+/g, " ").replace(/\s+/g, " ").trim();
+  if (CHATTY.test(text)) {
+    if (/\b(?:who|what) are you|your name|robot|real person\b/.test(text)) return `I'm Blocky. ${ABOUT_ME}`;
+    if (PLEASED.test(text)) return "Happy to help. What's next?";
+    if (GREETS.test(text)) return `Hi! ${ABOUT_ME}`;
+  }
+  if (/\b(?:real person|a robot|are you (?:real|human|ai|an ai|a bot|a person))\b/.test(text)) return `I'm not a person. I'm Blocky, a helper built into Sitebuilder. ${ABOUT_ME}`;
+  if (/\bhelp\b/.test(text) && text.split(" ").length <= 6) return `Of course. ${ABOUT_ME}`;
+  if (text.split(" ").length <= 9 && PLEASED.test(text.split(" ").slice(0, 2).join(" ")) && !/\b(?:make|look|want|can|could|should|but|font|colour|more|add|now (?:make|do|add))\b/.test(text)) return "Happy to help. What's next?";
+  if (/^(?:(?:so|and|ok|but|wait|um+|hey|if|once|when)\b.* )?(?:how (?:do|can|does|would|much|many|long|to)|where (?:do|does|is my|are my|did|can i)|whats? (?:this|it|does|is|happens|do i)|why (?:is|does|wont|cant|did|do|has|isnt)|who (?:can|do|has|else)|is (?:this|it) (?:free|safe|saved|live|online|private|public|on)|do(?:es)? (?:i|my|it|this|you|people|anyone)|will (?:it|this|people|my|i|google)|can (?:i|my|other|people see|anyone|everyone|it)|did (?:it|you|that)|has it|am i|are my|when|what (?:did|do|does|happens|have)|where did)\b/.test(text) || /\bhow (?:do|can) (?:i|we)\b|\bwho (?:do|can) i\b|\bdo i (?:have|need) to\b|\bdoes (?:this|it|my)\b/.test(text)) {
+    return KNOWS.find((k) => k.ask.test(text))?.say ?? null;
+  }
+  return null;
+}
+
+/** Better than saying it changed something when nothing on the page moved. */
+const ALREADY = "It's already like that. Did you mean something else?";
+
+/** Said when it's stuck, so there's always something to press. */
+const TRY = ["Make it look nicer", "Add a contact form", "Write a better headline", "Pick a different colour"];
+
 export function askBlocky(asked: Asked): Answer {
   // "Thanks!" is all politeness, and there has to be something left to answer.
   const text = tidy(asked.text) || asked.text.trim().replace(/[\s.!?]+$/, "");
   const brief = briefOf(asked.site);
+  if (asked.lastText && /^(?:(?:and |do (?:it|that) |even |a bit |once |try |one )*(?:again|more|another(?: one)?|once more|keep going)|(?:a bit |even )more)$/i.test(text)) {
+    return askBlocky({ ...asked, text: asked.lastText, lastText: null });
+  }
+
   const once = step(asked, text, brief);
+  if (once?.site && JSON.stringify(once.site) === JSON.stringify(asked.site)) return { say: ALREADY, show: once.show, missed: [] };
   if (once) return { ...once, missed: [] };
 
+  const blocks = asked.site.pages.find((p) => p.id === asked.pageId)?.blocks ?? [];
+  const page = {
+    blocks,
+    selected: blocks.find((b) => b.id === asked.selectedId) ?? null,
+    last: blocks.find((b) => b.id === asked.lastId) ?? null,
+  };
+  /** Do them one after another, each on what the last one left. */
+  const all = (todo: Act[]) => {
+    let site = asked.site;
+    let show: string | undefined;
+    const said: string[] = [];
+    const missed: Act[] = [];
+    let already = false;
+    todo.forEach((one, i) => {
+      const did = act({ ...asked, site, n: asked.n + i }, one, brief);
+      if (!did || did.undo) return missed.push(one);
+      const same = did.site && JSON.stringify(did.site) === JSON.stringify(site);
+      site = did.site && !same ? did.site : site;
+      show = did.show ?? show;
+      if (!same) said.push(did.say);
+      else already = true;
+    });
+    return { say: said.join(" ") || (already ? ALREADY : ""), site: site === asked.site ? undefined : site, show, missed };
+  };
+
   const parts = pieces(text);
-  if (parts.length < 2) return { say: "", missed: [text] };
-  let site = asked.site;
-  let show: string | undefined;
-  const said: string[] = [];
-  const missed: string[] = [];
-  parts.forEach((part, i) => {
-    const did = step({ ...asked, site, n: asked.n + i }, part, brief);
-    if (!did || did.undo) return missed.push(part);
-    site = did.site ?? site;
-    show = did.show ?? show;
-    said.push(did.say);
-  });
-  return { say: said.join(" "), site: site === asked.site ? undefined : site, show, missed };
+  if (parts.length > 1) {
+    const did = all(parts);
+    if (did.missed.length === 0) return { ...did, missed: [] };
+  }
+
+  const heard = hear(asked.text, page);
+  // Only here can an undo happen, so it's never worth sending to Claude.
+  if (heard.undo) return { say: "Put back.", undo: true, missed: [] };
+  // Everything past here is a good guess, and Claude doesn't have to guess.
+  if (asked.canAsk) return { say: "", missed: [text] };
+
+  const chat = talk(asked.text);
+  if (chat) return { say: chat, missed: [] };
+
+  // "A contact form and a map": one of those can be done, so do that one.
+  const plain = plainly(asked.text);
+  const beyond = (t: string) => CANNOT.find((k) => k.ask.test(t));
+  const no = /\b(?:questions?|faq|ask(?:s|ing)?)\b/.test(plain) ? undefined : beyond(plain);
+  if (no) {
+    const able = plain.split(/\s*(?:[,.;]|\b(?:and also|and|but|also|plus)\b)\s*/).filter((t) => t && !beyond(t));
+    const rest = able.length ? hear(able.join(", "), page) : null;
+    const did = rest && all(rest.acts.filter((a) => typeof a === "string" || a.do !== "say"));
+    return { say: did?.site ? `${did.say} ${no.say}` : no.say, site: did?.site, show: did?.show, missed: [] };
+  }
+  const did = all(heard.acts);
+  if (did.say) return { ...did, missed: [] };
+  return {
+    say: heard.options ? "I'm not sure what you'd like there. Was it one of these?" : "I didn't quite get that. You can say it another way, or try one of these.",
+    missed: [text],
+    options: heard.options ?? TRY,
+  };
 }
