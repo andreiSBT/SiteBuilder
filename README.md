@@ -51,14 +51,20 @@ So this uses `@anthropic-ai/claude-agent-sdk`, not the API SDK. Nothing to paste
 and when the monthly credit runs out requests simply stop rather than quietly becoming a
 bill.
 
-### Why it's off on the deployed site
+### On the deployed site it waits for a token
 
-The Agent SDK runs the Claude Code runtime as a local process and signs in as *you*. Two
-consequences: it only works where that runtime and your login exist — the machine you run
-the builder on — and if it ran on the public site, every visitor would be spending your
-credit. So the route answers `{ available: false }` in production and the panel doesn't
-appear. The SDK is `await import()`ed inside that guard, so its few megabytes never reach
-the deployed build either.
+The Agent SDK runs the Claude Code program as a separate process and signs in as *you*. On
+your own machine it uses the login that's already there. Deployed, it needs
+`CLAUDE_CODE_OAUTH_TOKEN`, which you get from `claude setup-token`; without one the route
+answers `{ available: false }` and the panel on the home page doesn't appear.
+
+With one, every visitor is spending your credit. So `aiBudget.ts` stops the lot at $0.50 a
+day (`AI_DAILY_LIMIT_USD` changes that) and each visitor at five goes.
+
+The token wasn't enough by itself, which I only found by looking at what gets deployed. npm
+keeps the program in a package per platform, and the SDK works out which one while it runs,
+so the build couldn't see it and left it behind. `outputFileTracingIncludes` in
+`next.config.ts` puts the Linux one back. It is about 230 MB.
 
 ### What comes back is not trusted
 

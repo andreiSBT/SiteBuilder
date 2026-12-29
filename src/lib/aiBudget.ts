@@ -9,7 +9,7 @@ import { get, put } from "@vercel/blob";
  * afternoon. The Agent SDK reports what each run actually cost, so this counts
  * real money rather than guessing from request counts.
  */
-// A Pro plan's Agent SDK credit is about $20 a month, so a pound a day would
+// A Pro plan's Agent SDK credit is about $20 a month, so a dollar a day would
 // swallow it. This leaves room, and AI_DAILY_LIMIT_USD raises it.
 const DEFAULT_DAILY_LIMIT_USD = 0.5;
 const PER_VISITOR_DAILY = 5;

@@ -7,8 +7,8 @@ import type { Site } from "@/lib/types";
 /**
  * Describe a site in a sentence and have Claude write it.
  *
- * Only appears when the builder is running on your own computer, because that's
- * where Claude is signed in — see the route for why.
+ * Only appears where Claude is signed in: your own computer, or a deployed site that
+ * has been given a token — see the route for why.
  */
 export default function AiStarter({ onWritten }: { onWritten: (site: Site) => void }) {
   const [available, setAvailable] = useState(false);
@@ -50,7 +50,7 @@ export default function AiStarter({ onWritten }: { onWritten: (site: Site) => vo
       }
       onWritten(migrate(data.site));
     } catch {
-      setError("Couldn't reach Claude. Is the builder still running?");
+      setError("Couldn't reach Claude. Try again in a moment.");
     } finally {
       setBusy(false);
     }
@@ -90,7 +90,7 @@ export default function AiStarter({ onWritten }: { onWritten: (site: Site) => vo
 
       <div className="mt-2 flex items-center justify-between gap-3">
         <p className="text-[11px] text-slate-400">
-          {busy ? "Claude is writing — this takes about half a minute." : "Uses your Claude subscription."}
+          {busy ? "Claude is writing — this takes about half a minute." : "Takes about half a minute."}
         </p>
         <button
           onClick={write}
