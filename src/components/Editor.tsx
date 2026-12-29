@@ -32,7 +32,8 @@ import { useAccount } from "./useAccount";
 import { useInbox } from "./useInbox";
 import { deleteFromCloud, forgetAccount, outliveAccount, type SyncChange } from "@/lib/cloudSync";
 import AccountDialog from "./AccountDialog";
-import AiChat from "./AiChat";
+import BlockyChat from "./BlockyChat";
+import BlockyFace from "./BlockyFace";
 import FormatBar, { type Command, type SelectionState } from "./FormatBar";
 import HomePage from "./HomePage";
 import InboxDialog from "./InboxDialog";
@@ -103,10 +104,11 @@ function rewriteLinks(value: unknown, from: string, to: string): unknown {
 }
 
 export default function Editor() {
-  const { site, setSite, openSite, undoTo, redoTo, stepBack, stepForward } = useHistory(emptySite);
+  const { site, setSite, openSite, opened, undoTo, redoTo, stepBack, stepForward } = useHistory(emptySite);
   const [activePageId, setActivePageId] = useState<string>("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [tab, setTab] = useState<"block" | "theme" | "claude">("block");
+  const showWhenDrawn = useRef<string | null>(null);
+  const [tab, setTab] = useState<"block" | "theme" | "blocky">("block");
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [loaded, setLoaded] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -541,6 +543,10 @@ export default function Editor() {
         // have gone with the caret still in it, and never said it had stopped.
         if (e.source !== previewFrame.current?.contentWindow) return;
         editingInFrame.current = false;
+        if (showWhenDrawn.current) {
+          previewFrame.current?.contentWindow?.postMessage({ type: "sb:cmd", cmd: "reveal", value: showWhenDrawn.current }, "*");
+          showWhenDrawn.current = null;
+        }
         if (rebuildWhenDone.current && !dragInFrame.current) {
           rebuildWhenDone.current = false;
           setRebuildTick((tick) => tick + 1);
@@ -687,6 +693,12 @@ export default function Editor() {
   const blocks = activePage?.blocks ?? [];
   const selected = blocks.find((b) => b.id === selectedId) ?? null;
   const selectedIndex = blocks.findIndex((b) => b.id === selectedId);
+
+  /** Scroll the page to a block. `soon` waits for the page to be drawn with it on. */
+  const showBlock = useCallback((id: string, soon: boolean) => {
+    if (soon) showWhenDrawn.current = id;
+    else previewFrame.current?.contentWindow?.postMessage({ type: "sb:cmd", cmd: "reveal", value: id }, "*");
+  }, []);
 
   // ---- block operations ----
 
@@ -1816,29 +1828,36 @@ export default function Editor() {
           {/* Right: inspector */}
           <aside className="flex w-72 shrink-0 flex-col border-l border-slate-200 bg-white">
             <div className="flex border-b border-slate-200">
-              {(["block", "theme", "claude"] as const).map((t) => (
+              {(["block", "theme", "blocky"] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
-                  className={`flex-1 border-b-2 py-2 text-xs font-semibold capitalize transition ${
+                  className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2 text-xs font-semibold transition ${
                     tab === t
                       ? "border-indigo-600 text-indigo-700"
                       : "border-transparent text-slate-500 hover:text-slate-700"
                   }`}
                 >
-                  {t === "block" ? "Block" : t === "theme" ? "Theme" : "AI"}
+                  {t === "blocky" && <BlockyFace size={16} />}
+                  {t === "block" ? "Block" : t === "theme" ? "Theme" : "Blocky"}
                 </button>
               ))}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3.5">
-              {tab === "claude" ? (
-                <AiChat
-                  site={site}
-                  pageId={activePage?.id ?? ""}
-                  onRevised={setSite}
-                />
-              ) : tab === "theme" ? (
+            {/* Hidden rather than taken away: clicking a block goes to its own tab,
+                and that shouldn't end the conversation. */}
+            <div className={tab === "blocky" ? "min-h-0 flex-1" : "hidden"}>
+              <BlockyChat
+                key={opened}
+                site={site}
+                pageId={activePage?.id ?? ""}
+                selected={selected}
+                onRevised={setSite}
+                onShow={showBlock}
+              />
+            </div>
+            <div className={tab === "blocky" ? "hidden" : "flex-1 overflow-y-auto p-3.5"}>
+              {tab === "theme" ? (
                 <>
                   <FieldList
                     fields={THEME_FIELDS}

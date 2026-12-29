@@ -1,0 +1,271 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { applyAiPage, siteToAiPage } from "@/lib/aiPage";
+import { askBlocky } from "@/lib/blocky";
+import { anyNumber } from "@/lib/blockyWrites";
+import { blockDef } from "@/lib/blocks";
+import { mergeSite } from "@/lib/merge";
+import type { Block, Site } from "@/lib/types";
+import BlockyFace from "./BlockyFace";
+import { useClaude } from "./useClaude";
+
+type Turn = {
+  id: number;
+  who: "you" | "blocky";
+  text: string;
+  undo?: (current: Site) => Site;
+  undone?: boolean;
+};
+
+/** Things worth asking for on this page, rather than the same four every time. */
+function ideasFor(blocks: Block[], claude: boolean): string[] {
+  if (blocks.length === 0) {
+    return ["Write a page for a small bakery", "Write a page for my band", "Write a page for a yoga studio"];
+  }
+  const has = (type: Block["type"]) => blocks.some((b) => b.type === type);
+  return [
+    !has("form") && "Add a contact form",
+    !has("faq") && "Add questions people ask",
+    has("hero") && "Write a better headline",
+    claude && "Make the whole page look nicer",
+    !has("prices") && "Add opening hours",
+    "Pick a calmer colour",
+    "Make it dark",
+    "Add a team section",
+    "Rounder corners",
+  ]
+    .filter((idea): idea is string => !!idea)
+    .slice(0, 5);
+}
+
+/**
+ * Talking to Blocky about the page on screen.
+ *
+ * It does what it can by itself, at once, and passes the rest to Claude when
+ * there's a Claude to ask. Either way the page goes as it stands, so anything
+ * typed by hand since the last message counts, and the answer is merged into the
+ * page as it is when it arrives, so typing while it thinks is safe.
+ */
+export default function BlockyChat({
+  site,
+  pageId,
+  selected,
+  onRevised,
+  onShow,
+}: {
+  site: Site;
+  pageId: string;
+  selected: Block | null;
+  /** Given a change to make, rather than a site, so it lands on the latest one. */
+  onRevised: (change: (current: Site) => Site) => void;
+  /** Bring a block into view. `soon` when the page is about to be drawn again. */
+  onShow: (id: string, soon: boolean) => void;
+}) {
+  const claude = useClaude();
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const count = useRef(0);
+  const list = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  // Not scrollIntoView(), which would scroll the panel around it as well.
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
+  }, [turns, busy]);
+
+  // As tall as what's in it, up to a point.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    // Nothing to measure while another tab is showing, and one line is right then.
+    if (el.scrollHeight) el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [typed]);
+
+  const blocks = site.pages.find((p) => p.id === pageId)?.blocks ?? [];
+
+  const add = (turn: Omit<Turn, "id">) => setTurns((t) => [...t, { ...turn, id: ++count.current }]);
+  const reply = (text: string, undo?: Turn["undo"]) => add({ who: "blocky", text, undo });
+
+  /** Put a change on the page, and hand back the same change backwards. */
+  const change = (before: Site, after: Site) => {
+    onRevised((current) => mergeSite(before, after, current, pageId));
+    return (current: Site) => mergeSite(after, before, current, pageId);
+  };
+
+  const takeBack = (turn: Turn) => {
+    onRevised(turn.undo!);
+    setTurns((t) => t.map((other) => (other.id === turn.id ? { ...other, undone: true } : other)));
+  };
+
+  const send = async (text: string) => {
+    const said = text.trim();
+    if (!said || busy) return;
+    setTyped("");
+    add({ who: "you", text: said });
+
+    const own = askBlocky({ site, pageId, selectedId: selected?.id ?? null, text: said, n: anyNumber(), canAsk: claude });
+    if (own.undo) {
+      const last = turns.findLast((turn) => turn.undo && !turn.undone);
+      if (last) takeBack(last);
+      reply(last ? "Put back, apart from anything you've changed yourself." : "I haven't changed anything yet. Ctrl+Z, or ⌘Z on a Mac, takes back your own changes.");
+      return;
+    }
+    // All of it goes to Claude if any of it does, or the two would each do half
+    // of something meant as one thing.
+    if (own.missed.length === 0 || !claude) {
+      const undo = own.site ? change(site, own.site) : undefined;
+      if (own.show) onShow(own.show, !!own.site);
+      const sorry = own.missed.map((m) => `“${m}”`).join(" or ");
+      reply(
+        own.missed.length === 0
+          ? own.say
+          : own.say
+            ? `${own.say} I didn't get ${sorry}, though.`
+            : "I don't know how to do that one yet. I'm good at adding, moving and removing blocks, colours, fonts and layout. Try “add a contact form” or “make it dark green”.",
+        undo
+      );
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const response = await fetch("/api/ai/edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          page: siteToAiPage(site, pageId),
+          instruction: said,
+          pages: site.pages.map(({ name, slug }) => ({ name, slug })),
+          selected: selected ? blocks.findIndex((b) => b.id === selected.id) : undefined,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) return reply(data?.error ?? "That didn't work. Try again?");
+      const revised = applyAiPage(site, pageId, data.page);
+      const changed = JSON.stringify(revised) !== JSON.stringify(site);
+      const undo = changed ? change(site, revised) : undefined;
+      const before = new Map(blocks.map((b) => [b.id, JSON.stringify(b)]));
+      const first = revised.pages.find((p) => p.id === pageId)?.blocks.find((b) => before.get(b.id) !== JSON.stringify(b));
+      if (first) onShow(first.id, true);
+      reply(data.reply?.trim() || (changed ? "Done." : "I left it as it was. Can you say it another way?"), undo);
+    } catch {
+      reply("I couldn't get through. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const latest = turns.at(-1);
+
+  return (
+    <div className="flex h-full flex-col">
+      <div ref={list} role="log" aria-label="Conversation with Blocky" className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4">
+        {turns.length === 0 ? (
+          <div className="flex min-h-full flex-col justify-center">
+            <div className="text-center">
+              <span className="inline-block"><BlockyFace size={76} /></span>
+              <p className="mt-3 text-base font-semibold text-slate-900">Hi, I&apos;m Blocky</p>
+              <p className="mx-auto mt-1 max-w-[210px] text-xs leading-relaxed text-slate-500">
+                Tell me what you want and I&apos;ll build it on the page. You can always undo it.
+              </p>
+            </div>
+            <div className="mt-5 flex flex-col gap-1.5">
+              {ideasFor(blocks, claude).map((idea) => (
+                <button
+                  key={idea}
+                  onClick={() => send(idea)}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                >
+                  {idea}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {turns.map((turn) =>
+              turn.who === "you" ? (
+                <p key={turn.id} className="sb-pop max-w-[85%] self-end whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-indigo-600 px-3 py-2 text-xs leading-relaxed text-white">
+                  {turn.text}
+                </p>
+              ) : (
+                <div key={turn.id} className="sb-pop flex max-w-[94%] items-end gap-2">
+                  <BlockyFace size={24} mood={turn === latest && turn.undo && !turn.undone ? "happy" : "idle"} />
+                  <div className="min-w-0">
+                    <p className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-md bg-slate-100 px-3 py-2 text-xs leading-relaxed text-slate-800">
+                      {turn.text}
+                    </p>
+                    {turn.undo && (
+                      <button
+                        onClick={() => takeBack(turn)}
+                        disabled={turn.undone}
+                        className="ml-1 mt-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-50 disabled:text-slate-400 disabled:hover:bg-transparent"
+                      >
+                        {turn.undone ? "Undone" : "Undo"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
+            )}
+            {busy && (
+              <div className="sb-pop flex items-end gap-2" role="status" aria-label="Blocky is thinking">
+                <BlockyFace size={24} mood="thinking" />
+                <span className="sb-dots flex gap-1 rounded-2xl rounded-bl-md bg-slate-100 px-3 py-3 text-slate-500">
+                  <i /><i /><i />
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="px-3 pb-3">
+        {selected && (
+          <p className="mb-1.5 truncate px-1 text-[11px] text-slate-500">
+            “This” means the {blockDef(selected.type).name.toLowerCase()} you clicked
+          </p>
+        )}
+        <div className="flex items-end gap-1.5 rounded-2xl border border-slate-300 bg-white p-1.5 transition focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+          <textarea
+            ref={box}
+            data-native-undo
+            rows={1}
+            maxLength={400}
+            value={typed}
+            autoComplete="off"
+            aria-label="Ask Blocky"
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter also picks a word in a Japanese or Chinese keyboard.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send(typed);
+              }
+            }}
+            placeholder="Ask Blocky…"
+            className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-xs leading-relaxed text-slate-900 outline-none placeholder:text-slate-400"
+          />
+          <button
+            onClick={() => send(typed)}
+            disabled={busy || !typed.trim()}
+            aria-label="Send"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-indigo-600 text-white transition hover:bg-indigo-700 disabled:opacity-40"
+          >
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" />
+            </svg>
+          </button>
+        </div>
+        <p className="mt-1.5 px-1 text-[10px] leading-snug text-slate-400">
+          {claude
+            ? "For harder requests, Blocky sends this page's words to Claude."
+            : "Blocky works right here in your browser."}
+        </p>
+      </div>
+    </div>
+  );
+}

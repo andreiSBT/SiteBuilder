@@ -1,5 +1,5 @@
 import { jsonError } from "@/lib/publishShared";
-import { AiPageSchema, EDIT_PROMPT } from "@/lib/aiPage";
+import { AiPageSchema, EDIT_PROMPT, SHAPE, pageFrom } from "@/lib/aiPage";
 import { reserveBudget, settleBudget, visitorKey } from "@/lib/aiBudget";
 
 /**
@@ -42,6 +42,18 @@ export async function POST(request: Request) {
     return jsonError("This page is too big to talk about. Try it a page at a time.");
   }
 
+  // Where it is and what's being pointed at: "make this bigger" needs one, and a
+  // button that goes to another page needs the other.
+  const pages = (Array.isArray(body?.pages) ? body.pages : [])
+    .slice(0, 30)
+    .map((p: { name?: unknown; slug?: unknown }) => `${String(p?.name).slice(0, 60)} (#${String(p?.slug).slice(0, 60)})`);
+  const at = Number(body?.selected);
+  const chosen = Number.isInteger(at) ? current.data.blocks[at] : undefined;
+  const around = [
+    pages.length > 1 ? `The site's pages: ${pages.join(", ")}` : "",
+    chosen ? `Selected: block ${at + 1}, the ${chosen.type}` : "Nothing is selected",
+  ].filter(Boolean).join("\n");
+
   const visitor = visitorKey(request);
   if (!IS_LOCAL) {
     const verdict = await reserveBudget(visitor);
@@ -52,7 +64,7 @@ export async function POST(request: Request) {
   try {
     const { query } = await import("@anthropic-ai/claude-agent-sdk");
     const run = query({
-      prompt: `Here is the page:\n${asText}\n\nChange it: ${instruction}\n\nReturn only the whole page as JSON, in the same shape, with no explanation and no code fence.`,
+      prompt: `Here is the page:\n${asText}\n\n${around}\n\nThe request: ${instruction}\n\nReturn only the whole page as JSON in this shape, with no explanation and no code fence:\n${SHAPE}`,
       options: {
         model: "claude-opus-5",
         systemPrompt: EDIT_PROMPT,
@@ -84,16 +96,16 @@ export async function POST(request: Request) {
     return jsonError("Couldn't reach Claude.", 502);
   }
 
-  const json = text.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
   let revised;
   try {
-    revised = AiPageSchema.safeParse(JSON.parse(json));
+    revised = pageFrom(text);
   } catch {
-    return jsonError("Claude's answer wasn't a page. Try again.", 502);
+    return jsonError("That came back muddled. Try again.", 502);
   }
   if (!revised.success) {
-    return jsonError("Claude's answer didn't fit the blocks here. Try again.", 502);
+    return jsonError("That came back muddled. Try again.", 502);
   }
 
-  return Response.json({ page: revised.data });
+  const { reply, ...page } = revised.data;
+  return Response.json({ page, reply });
 }

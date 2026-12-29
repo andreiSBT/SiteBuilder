@@ -5,7 +5,7 @@ import { TEMPLATES } from "@/lib/templates";
 import { exportHtml } from "@/lib/render";
 import { timeAgo, type SavedProject } from "@/lib/projects";
 import type { Site } from "@/lib/types";
-import AiStarter from "./AiStarter";
+import BlockyStarter from "./BlockyStarter";
 import Logo from "./Logo";
 import Pricing from "./Pricing";
 import { Tip } from "./Tooltip";
@@ -169,11 +169,11 @@ export default function HomePage({
         )}
 
         <section id="templates" className="mx-auto max-w-6xl scroll-mt-14 px-5 py-14">
-          <h2 className="text-2xl font-bold tracking-tight">Pick a template</h2>
+          <BlockyStarter onWritten={onPickTemplate} />
+          <h2 className="mt-14 text-2xl font-bold tracking-tight">Or pick a template</h2>
           <p className="mb-5 mt-1 text-[15px] text-slate-500">
             Each one is a finished site. Change the words and it&apos;s yours.
           </p>
-          <AiStarter onWritten={onPickTemplate} />
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {EXAMPLES.map(({ template, site }) => (
               <SiteCard

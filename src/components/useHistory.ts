@@ -14,12 +14,17 @@ export function useHistory(initial: () => Site) {
   }, []);
 
   /** Open a different site. Undo must never reach back into the last one. */
-  const openSite = useCallback((site: Site) => setHistory(startHistory(site)), []);
+  // Goes up each time a different site is opened, for whatever should start afresh.
+  const [opened, setOpened] = useState(0);
+  const openSite = useCallback((site: Site) => {
+    setHistory(startHistory(site));
+    setOpened((n) => n + 1);
+  }, []);
 
   return {
     site: history.site,
     setSite,
-    openSite,
+    openSite, opened,
     undoTo: history.past.at(-1) ?? null,
     redoTo: history.future[0] ?? null,
     stepBack: useCallback(() => setHistory(undo), []),

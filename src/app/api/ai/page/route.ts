@@ -1,5 +1,5 @@
 import { jsonError } from "@/lib/publishShared";
-import { AiPageSchema, SYSTEM_PROMPT, aiPageToSite } from "@/lib/aiPage";
+import { SHAPE, SYSTEM_PROMPT, aiPageToSite, pageFrom } from "@/lib/aiPage";
 import { reserveBudget, settleBudget, visitorKey } from "@/lib/aiBudget";
 
 /**
@@ -63,8 +63,7 @@ export async function POST(request: Request) {
     // the guard keeps it out of that build entirely.
     const { query } = await import("@anthropic-ai/claude-agent-sdk");
     const run = query({
-      prompt: `${description}\n\nReturn only JSON matching this shape, with no explanation and no code fence:
-{"title": string, "accent": "#rrggbb", "font": one of system|rounded|verdana|tahoma|futura|serif|times|palatino|garamond|mono|courier|impact|comic|brush, "blocks": [{"type": "hero"|"heading"|"text"|"image"|"button"|"features"|"prices"|"faq"|"form"|"footer", "heading"?: string, "subheading"?: string, "text"?: string, "buttonText"?: string, "title"?: string, "cards"?: [{"icon"?: string, "title": string, "body"?: string, "price"?: string}], "alt"?: string, "caption"?: string}]}`,
+      prompt: `${description}\n\nReturn only JSON matching this shape, with no explanation and no code fence:\n${SHAPE}`,
       options: {
         model: "claude-opus-5",
         systemPrompt: SYSTEM_PROMPT,
@@ -102,18 +101,15 @@ export async function POST(request: Request) {
     return jsonError("Couldn't reach Claude from this computer.", 502);
   }
 
-  // It was asked for bare JSON, but a fence is the most likely thing to arrive
-  // anyway, and it's cheaper to strip one than to ask again.
-  const json = text.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
   let parsed;
   try {
-    parsed = AiPageSchema.safeParse(JSON.parse(json));
+    parsed = pageFrom(text);
   } catch {
-    return jsonError("Claude's answer wasn't a page. Try again.", 502);
+    return jsonError("That came back muddled. Try again.", 502);
   }
   if (!parsed.success) {
-    return jsonError("Claude's answer didn't fit the blocks here. Try again.", 502);
+    return jsonError("That came back muddled. Try again.", 502);
   }
 
-  return Response.json({ site: aiPageToSite(parsed.data) });
+  return Response.json({ site: aiPageToSite(parsed.data), reply: parsed.data.reply });
 }

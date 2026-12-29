@@ -52,6 +52,8 @@ src/lib/render.ts     siteCss / exportHtml / previewHtml
 src/lib/sanitize.ts   sanitizeRich — the load-bearing safety boundary
 src/lib/site.ts       migrate, slugs, ids, projectFromHtml
 src/lib/templates.ts  the start-screen templates
+src/lib/blocky.ts     the helper that needs no model; blockyWrites.ts has its words,
+                      blockyKnows.ts what it says about the app
 src/components/Editor.tsx   the whole app — state lives here
 src/lib/inlineEditor.ts     runs *inside* the preview iframe, never in an export
 src/lib/dragBlocks.ts       ditto — dragging blocks up and down the page
@@ -142,7 +144,13 @@ Append to `TEMPLATES` in `templates.ts`. `b()` starts from a block's defaults an
 from the default theme, so you write only what differs. Thumbnails are the template
 actually rendered in a shrunken iframe, so there's nothing to regenerate.
 
-## Claude features
+## Blocky, and Claude behind it
+
+`askBlocky()` answers what it's sure of with ordinary code, and `BlockyChat.tsx` sends the rest to
+Claude. A pattern in `blocky.ts` must match a **whole** piece of a request; one that matches part
+of it will do the wrong thing confidently. What Claude is told about blocks is generated from
+`BLOCKS`, so a new option needs nothing, but a new block needs a line in `WORDS` in `aiPage.ts`.
+If the app changes, change what `blockyKnows.ts` says about it.
 
 Two routes — `api/ai/page` (write a site from a description) and `api/ai/edit` (change the
 page on screen). Both use `@anthropic-ai/claude-agent-sdk`, **not** the API SDK: a Pro or

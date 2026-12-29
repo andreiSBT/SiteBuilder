@@ -367,6 +367,17 @@ export function inlineEditorScript(): string {
 
     // Moving the selected-block outline must not need a whole new document —
     // rebuilding one would throw away the caret the click just placed.
+    // Only if it's out of sight: a page that jumps about is hard to look at.
+    if (data.cmd === "reveal") {
+      Array.prototype.forEach.call(document.querySelectorAll("[data-block-id]"), function (el) {
+        if (el.getAttribute("data-block-id") !== data.value) return;
+        const box = el.getBoundingClientRect();
+        if (box.top < 0 || box.top > window.innerHeight - Math.min(box.height, 160)) {
+          el.scrollIntoView({ behavior: "smooth", block: box.height > window.innerHeight ? "start" : "center" });
+        }
+      });
+      return;
+    }
     if (data.cmd === "select") {
       Array.prototype.forEach.call(document.querySelectorAll("[data-block-id]"), function (el) {
         if (el.getAttribute("data-block-id") === data.value) {

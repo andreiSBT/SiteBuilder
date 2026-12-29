@@ -78,13 +78,13 @@ export async function reserveBudget(visitor: string): Promise<BudgetVerdict> {
   if (usage.spent >= dailyLimitUsd()) {
     return {
       ok: false,
-      reason: "Claude has done all its writing for today. It starts again tomorrow.",
+      reason: "I've done all my big jobs for today, and start again tomorrow. I can still add and move blocks, and change colours, fonts and layout.",
     };
   }
   if ((usage.visitors[visitor] ?? 0) >= PER_VISITOR_DAILY) {
     return {
       ok: false,
-      reason: `That's ${PER_VISITOR_DAILY} goes today — come back tomorrow, or make the change by hand.`,
+      reason: `That's your ${PER_VISITOR_DAILY} big jobs for today. I can still add and move blocks, and change colours, fonts and layout.`,
     };
   }
   usage.spent += HOLD_USD;
@@ -93,7 +93,7 @@ export async function reserveBudget(visitor: string): Promise<BudgetVerdict> {
     await writeUsage(usage);
   } catch {
     // If it can't be counted it can't be capped, and it isn't our money.
-    return { ok: false, reason: "Claude can't be reached just now. Try again in a moment." };
+    return { ok: false, reason: "I can't get through just now. Try again in a moment." };
   }
   return { ok: true };
 }

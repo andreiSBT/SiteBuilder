@@ -12,17 +12,38 @@ npm run dev      # http://localhost:3000
 npm run build    # production build
 ```
 
-## Writing a site with Claude
+## Blocky
 
-On the home page, describe what the site is for and Claude writes the blocks: real
-sentences about your subject, a colour and font that suit it, and a page you can then edit
-like any other. It takes about half a minute.
+Blocky is the helper: a card on the home page that writes a site from a sentence, and a tab
+in the editor that changes the page you're looking at. "Add a contact form", "make it dark
+green", "move the questions up", "write a better headline". Every change comes with **Undo**.
 
-### Talking to it about the page
+There are two halves to it, and which one answers is the interesting part.
 
-The right-hand panel has a **Claude** tab: ask for a change to the page you're looking at
-and it happens. "Make the headline shorter", "add a section about how to get there",
-"something calmer than the orange". Each answer comes with **Undo**.
+### The half that isn't a language model
+
+`src/lib/blocky.ts` reads a request a piece at a time and does what it's sure of: adding,
+moving and removing blocks, colours, fonts, layout, exact wording, and questions about the app
+itself. It's ordinary code, so it's instant, it's free, and it works with nothing switched on.
+
+Being sure matters more than being clever. Every pattern has to account for the *whole* piece,
+or "make the headline blue" would turn the site blue. What it can't follow comes back in
+`missed`: Claude gets it if there's a Claude, and otherwise Blocky says so.
+
+`src/lib/blockyWrites.ts` is where its words come from. It works out what sort of site this is
+from sixteen it knows, and has a few decent things to say about each. Sentences you wrote
+yourself go in as they are. It states nothing it can't know, like a year or an award, and it
+won't make up a customer's review: it leaves a gap and tells you.
+
+### The half that is
+
+Anything that needs thought goes to Claude. If any part of a message does, all of it does, or
+the two would each do half of something meant as one thing.
+
+It's told what the app is by `aiPage.ts`, which writes the lesson **from the block definitions
+themselves**: every block, every choice in the side panel, and what each one accepts. Add an
+option to a block and Claude knows about it. The answers to questions about the app live in
+`blockyKnows.ts`, and both halves use the same ones.
 
 It's **stateless on purpose**. Every message sends the page exactly as it stands, rather
 than Claude remembering what it wrote last time — so anything you typed by hand in between
@@ -31,13 +52,14 @@ counts, and the conversation can't drift away from what's actually on screen.
 You can keep typing while it thinks. The answer is about the page as it was when you asked,
 so `mergeSite()` (`src/lib/merge.ts`) compares that page, Claude's version and the one on
 screen, and carries over only what Claude changed. If you both changed the same words, yours
-stay. **Undo** is the same merge backwards: it takes back what Claude did and leaves
+stay. **Undo** is the same merge backwards: it takes back what Blocky did and leaves
 anything you've changed yourself.
 
 Text is sent with its formatting tags intact and comes back through `sanitizeRich()`, so a
-word you bolded yourself stays bold through an edit that wasn't about it. The reply is
-checked against the same schema and mapped onto real blocks, so a change it invents can't
-produce a block this builder doesn't have.
+word you bolded yourself stays bold through an edit that wasn't about it.
+
+If Claude is off, or has spent its daily allowance, the home page doesn't say so and stop:
+Blocky writes the site itself.
 
 ### On your subscription, not an API key
 
@@ -56,7 +78,7 @@ bill.
 The Agent SDK runs the Claude Code program as a separate process and signs in as *you*. On
 your own machine it uses the login that's already there. Deployed, it needs
 `CLAUDE_CODE_OAUTH_TOKEN`, which you get from `claude setup-token`; without one the route
-answers `{ available: false }` and the panel on the home page doesn't appear.
+answers `{ available: false }` and Blocky gets by on its own.
 
 With one, every visitor is spending your credit. So `aiBudget.ts` stops the lot at $0.50 a
 day (`AI_DAILY_LIMIT_USD` changes that) and each visitor at five goes.
