@@ -63,6 +63,7 @@ export default function FormatBar({
   const [look, setLook] = useState(false);
 
   const existing = selection.link;
+  const nothingSelected = selection.collapsed;
 
   // Opening the panel on a link that already exists fills it in, so "make it a
   // button" doesn't mean typing the address out again. Done here rather than in
@@ -78,8 +79,18 @@ export default function FormatBar({
     });
   };
 
+  // ⌘K, pressed in the frame where the words are.
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === "sb:key" && e.data.press === "link" && (!nothingSelected || existing)) {
+        toggleLinkPanel();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  });
+
   const exec = (value: string) => onCommand({ type: "sb:cmd", cmd: "exec", value });
-  const nothingSelected = selection.collapsed;
 
   const sizes = SIZES.includes(Number(selection.size)) || selection.size === "0"
     ? SIZES

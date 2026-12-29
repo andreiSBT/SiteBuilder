@@ -114,6 +114,10 @@ sends it to the account. Writing to the list any other way loses the change at t
 A route that changes an account's data checks `fromHere()` as well as `whoIs()`: published
 pages are served from this host and run whatever script they like.
 
+**Dark mode is the palette turned over in `globals.css`.** Use the ordinary `white` and `slate`
+classes and it works by itself; a new colour family needs its dark values adding there. Text
+on a coloured button stays white only for the colours listed there.
+
 **A theme goes into a stylesheet, so it goes through `cleanTheme()`**, and anything written into
 a script goes through `inScript()`. Project files come from strangers.
 

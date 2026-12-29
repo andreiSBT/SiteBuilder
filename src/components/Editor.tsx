@@ -22,7 +22,10 @@ import {
   type SavedProject,
 } from "@/lib/projects";
 import { useDialog, useDialogOpen } from "./Dialogs";
+import { isBackup, makeBackup, restoreBackup } from "@/lib/backup";
+import { readPrefs } from "@/lib/prefs";
 import { useHistory } from "./useHistory";
+import { useLook, usePrefs } from "./usePrefs";
 import { useAccount } from "./useAccount";
 import { useInbox } from "./useInbox";
 import { deleteFromCloud, forgetAccount, outliveAccount, type SyncChange } from "@/lib/cloudSync";
@@ -47,6 +50,8 @@ import StartScreen, { UnreadBadge } from "./StartScreen";
 
 const STORAGE_KEY = "sitebuilder:site:v1";
 const CURRENT_KEY = "sitebuilder:current-project:v1";
+/** The last block copied. Kept here so it can be pasted into another site. */
+const COPIED_KEY = "sitebuilder:copied-block:v1";
 
 const THEME_FIELDS: Field[] = [
   { key: "accent", label: "Accent colour", type: "color" },
@@ -108,6 +113,10 @@ export default function Editor() {
   const [showAccount, setShowAccount] = useState(false);
   const [showInbox, setShowInbox] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const prefs = usePrefs();
+  useLook(prefs.look);
+  // Taken out of My sites on purpose, so saving by itself mustn't put it back.
+  const keepUnsaved = useRef(false);
   const [externalHref, setExternalHref] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -181,6 +190,8 @@ export default function Editor() {
     if (!restored) {
       setIsFirstRun(true);
       setShowStart(true);
+    } else if (readPrefs().start === "home") {
+      setShowStart(true);
     }
     setLoaded(true);
   }, [openSite]);
@@ -213,6 +224,7 @@ export default function Editor() {
         localStorage.setItem(CURRENT_KEY, change.to);
       } else if (change.what === "removed") {
         // Deleted from another computer. It stays on screen, just not saved.
+        keepUnsaved.current = true;
         setProjectId(null);
         localStorage.removeItem(CURRENT_KEY);
       } else {
@@ -519,6 +531,12 @@ export default function Editor() {
 
   useEffect(() => {
     if (externalHref === null) return;
+    if (!prefs.askLinks && /^(https?|mailto|tel):/i.test(externalHref)) {
+      window.open(externalHref, "_blank", "noopener,noreferrer");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setExternalHref(null);
+      return;
+    }
     let cancelled = false;
     (async () => {
       await dialog.confirm({
@@ -535,7 +553,7 @@ export default function Editor() {
     return () => {
       cancelled = true;
     };
-  }, [externalHref, dialog]);
+  }, [externalHref, dialog, prefs.askLinks]);
 
   // Undo and redo. The frame has its own copy of this, because a key pressed in
   // there is never heard out here.
@@ -622,6 +640,47 @@ export default function Editor() {
   const removeBlock = (id: string) => {
     updateActivePage((page) => ({ ...page, blocks: page.blocks.filter((b) => b.id !== id) }));
     setSelectedId((cur) => (cur === id ? null : cur));
+  };
+
+  const askRemoveBlock = async (block: Block) => {
+    if (prefs.confirmDelete) {
+      const ok = await dialog.confirm({
+        title: `Delete "${blockLabel(block)}"?`,
+        message: "Undo brings it back, if you change your mind.",
+        confirmLabel: "Delete block",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    removeBlock(block.id);
+  };
+
+  const copyBlock = (block: Block): boolean => {
+    try {
+      localStorage.setItem(COPIED_KEY, JSON.stringify(block));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const pasteBlock = () => {
+    let copied: Block;
+    try {
+      copied = JSON.parse(localStorage.getItem(COPIED_KEY) ?? "null");
+    } catch {
+      return;
+    }
+    if (typeof copied?.type !== "string" || !copied.props || typeof copied.props !== "object") return;
+    const fresh: Block = { ...copied, id: newId(copied.type) };
+    updateActivePage((page) => {
+      const at = page.blocks.findIndex((b) => b.id === selectedId);
+      const next = [...page.blocks];
+      next.splice(at === -1 ? next.length : at + 1, 0, fresh);
+      return { ...page, blocks: next };
+    });
+    setSelectedId(fresh.id);
+    setTab("block");
   };
 
   const duplicateBlock = (id: string) => {
@@ -760,7 +819,24 @@ export default function Editor() {
         });
         return;
       }
+      if (isBackup(raw)) {
+        const { added, already, failed } = restoreBackup(raw);
+        refreshSaved();
+        sync();
+        setShowSettings(false);
+        setShowStart(true);
+        dialog.alert({
+          title: failed ? "Some sites didn't fit" : "Your sites are back",
+          message:
+            `${added} put back` +
+            (already ? `, ${already} here already` : "") +
+            (failed ? `, and ${failed} that this browser has no room for` : "") +
+            ".",
+        });
+        return;
+      }
       const parsed = migrate(raw);
+      keepUnsaved.current = false;
       openSite(parsed);
       // Or nothing after this would be autosaved until the next reload.
       setIsFirstRun(false);
@@ -801,9 +877,14 @@ export default function Editor() {
     const press = (what: unknown) => {
       if (covered) return;
       if (what === "save") saveToApp();
+      else if (what === "paste") pasteBlock();
       else if (!selected) return;
       else if (what === "duplicate") duplicateBlock(selected.id);
-      else if (what === "delete") removeBlock(selected.id);
+      else if (what === "delete") askRemoveBlock(selected);
+      else if (what === "copy") copyBlock(selected);
+      // Never gone from here without being somewhere else first.
+      else if (what === "cut" && copyBlock(selected)) removeBlock(selected.id);
+      else if (what === "deselect") setSelectedId(null);
     };
     const onKey = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
@@ -818,9 +899,16 @@ export default function Editor() {
         e.target instanceof Element &&
         e.target.closest("input, textarea, [contenteditable], [role=listbox]");
       if (typing) return;
+      const words = window.getSelection();
       if (command && key === "d") {
         e.preventDefault();
         press("duplicate");
+      } else if (command && key === "v") {
+        press("paste");
+      } else if (command && (key === "c" || key === "x") && (!words || words.isCollapsed)) {
+        press(key === "c" ? "copy" : "cut");
+      } else if (key === "escape") {
+        press("deselect");
       } else if (!e.metaKey && !e.ctrlKey && (key === "delete" || key === "backspace")) {
         press("delete");
       }
@@ -836,6 +924,20 @@ export default function Editor() {
       window.removeEventListener("message", onMessage);
     };
   });
+
+  // Once it's been changed: opening a template to look at it isn't worth keeping.
+  useEffect(() => {
+    if (!prefs.autosave || projectId || !undoTo || isFirstRun || showStart) return;
+    const timer = window.setTimeout(() => {
+      if (keepUnsaved.current) return;
+      const id = saveProject(site, site.title);
+      if (!id) return;
+      setProjectId(id);
+      localStorage.setItem(CURRENT_KEY, id);
+      refreshSaved();
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [prefs.autosave, projectId, undoTo, isFirstRun, showStart, site, refreshSaved]);
 
   const saveCopy = () => {
     const id = saveProject(copyOf(site), `${site.title} copy`);
@@ -855,6 +957,7 @@ export default function Editor() {
   };
 
   const openSaved = (project: SavedProject) => {
+    keepUnsaved.current = false;
     openSite(project.site);
     setProjectId(project.id);
     localStorage.setItem(CURRENT_KEY, project.id);
@@ -891,6 +994,7 @@ export default function Editor() {
     }
     deleteProject(project.id);
     if (projectId === project.id) {
+      keepUnsaved.current = true;
       setProjectId(null);
       localStorage.removeItem(CURRENT_KEY);
     }
@@ -1073,6 +1177,7 @@ export default function Editor() {
   );
 
   const startFrom = (next: Site) => {
+    keepUnsaved.current = false;
     openSite(next);
     setProjectId(null);
     localStorage.removeItem(CURRENT_KEY);
@@ -1225,6 +1330,9 @@ export default function Editor() {
             site={showStart ? null : site}
             onChange={(patch) => setSite((s) => ({ ...s, ...patch }))}
             email={user?.email ?? null}
+            savedCount={saved.length}
+            onBackup={() => downloadFile(makeBackup(), "sitebuilder-backup.json", "application/json")}
+            onRestore={() => fileInput.current?.click()}
             onAccount={() => {
               if (!user) return signIn();
               setShowSettings(false);
@@ -1295,10 +1403,10 @@ export default function Editor() {
           />
 
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            <ToolbarIcon title="Undo" disabled={!undoTo} onClick={() => step(false)}>
+            <ToolbarIcon title="Undo" keys="⌘Z" disabled={!undoTo} onClick={() => step(false)}>
               <TurnArrow />
             </ToolbarIcon>
-            <ToolbarIcon title="Redo" disabled={!redoTo} onClick={() => step(true)}>
+            <ToolbarIcon title="Redo" keys="⌘Y" disabled={!redoTo} onClick={() => step(true)}>
               <TurnArrow forward />
             </ToolbarIcon>
             <div className="flex rounded-md border border-slate-200 p-0.5">
@@ -1567,7 +1675,7 @@ export default function Editor() {
                         danger
                         onClick={(e) => {
                           e.stopPropagation();
-                          removeBlock(block.id);
+                          askRemoveBlock(block);
                         }}
                       >
                         ✕
@@ -1682,7 +1790,7 @@ export default function Editor() {
                       <ActionBtn title="Duplicate (⌘D)" onClick={() => duplicateBlock(selected.id)}>
                         ⧉ Copy
                       </ActionBtn>
-                      <ActionBtn danger title="Delete (⌫)" onClick={() => removeBlock(selected.id)}>
+                      <ActionBtn danger title="Delete (⌫)" onClick={() => askRemoveBlock(selected)}>
                         ✕ Delete
                       </ActionBtn>
                     </div>
@@ -1930,15 +2038,18 @@ function ToolbarIcon({
   children,
   onClick,
   title,
+  keys,
   disabled,
 }: {
   children: React.ReactNode;
   onClick: () => void;
   title: string;
+  /** The shortcut for it, if it has one. */
+  keys?: string;
   disabled?: boolean;
 }) {
   return (
-    <Tip label={title}>
+    <Tip label={keys ? `${title} (${keys})` : title}>
       <button
         onClick={onClick}
         disabled={disabled}

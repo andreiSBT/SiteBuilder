@@ -75,6 +75,12 @@ export type Site = {
   lang?: string;
   /** Search engines are asked to leave it out. */
   unlisted?: boolean;
+  /** The menu scrolls away with the page, instead of staying in view. */
+  navScrolls?: boolean;
+  /** Dark colours for visitors whose device is set to dark. */
+  night?: boolean;
+  /** Links to other sites open in a new tab. */
+  newTabs?: boolean;
 };
 
 export type Field =

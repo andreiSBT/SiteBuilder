@@ -81,9 +81,19 @@ export function inlineEditorScript(): string {
     var key = e.key.toLowerCase();
     var command = e.metaKey || e.ctrlKey;
     var press = null;
+    var words = window.getSelection();
+    if (command && (e.altKey || e.shiftKey)) return;
     if (command && key === "s") press = "save";
+    else if (command && key === "k") press = "link";
     else if (!fieldOf(e.target)) {
       if (command && key === "d") press = "duplicate";
+      else if (command && key === "v") press = "paste";
+      // Words picked out on the page are what somebody means to copy.
+      else if (command && (key === "c" || key === "x")) {
+        if (words && !words.isCollapsed) return;
+        press = key === "c" ? "copy" : "cut";
+      }
+      else if (key === "escape") press = "deselect";
       else if (!command && (key === "delete" || key === "backspace")) press = "delete";
     }
     if (!press) return;

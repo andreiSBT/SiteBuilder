@@ -5,14 +5,78 @@
   --font-mono: var(--font-geist-mono);
 }
 
-/* The editor chrome is intentionally light in both colour schemes — the page
-   you are building has its own theme, and a dark shell fights it. */
 html,
 body {
   height: 100%;
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--color-slate-100);
+  color: var(--color-slate-900);
   font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+/*
+ * Dark mode turns the palette over rather than adding a dark: to every class.
+ * White is "the panel" and slate-900 is "the words", so swapping what they mean
+ * gets the whole app at once, and anything added later. The page being built is
+ * in a frame of its own and never sees any of it.
+ */
+[data-look="dark"] {
+  color-scheme: dark;
+  --color-white: #1b1f2a;
+  --color-slate-50: #232836;
+  --color-slate-100: #12151d;
+  --color-slate-200: #313849;
+  --color-slate-300: #465066;
+  --color-slate-400: #8590a7;
+  --color-slate-500: #9ca6ba;
+  --color-slate-600: #b4bccd;
+  --color-slate-700: #cdd4e1;
+  --color-slate-800: #e0e5ee;
+  --color-slate-900: #f1f4f9;
+  --color-indigo-50: #23264a;
+  --color-indigo-100: #2d3163;
+  --color-indigo-200: #3c4183;
+  --color-indigo-300: #5158a8;
+  --color-indigo-400: #6e76e6;
+  --color-indigo-500: #7c84f2;
+  --color-indigo-600: #8f97f9;
+  --color-indigo-700: #a9b0fc;
+  --color-indigo-900: #dfe2ff;
+  --color-rose-50: #3a1f2a;
+  --color-rose-100: #4c2432;
+  --color-rose-200: #6b2f43;
+  --color-rose-300: #9b4460;
+  --color-rose-500: #f4718f;
+  --color-rose-600: #fb8ba3;
+  --color-rose-700: #fda4b6;
+  --color-emerald-50: #12302a;
+  --color-emerald-200: #1f5a4a;
+  --color-emerald-300: #2a7a63;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+  --color-amber-50: #33280f;
+  --color-amber-200: #6b5420;
+  --color-amber-900: #fcd98a;
+}
+/* Coloured buttons keep their colour, and white words on them stay white. */
+[data-look="dark"] :is(.bg-indigo-600, .bg-rose-600) { --color-white: #fff; }
+[data-look="dark"] .bg-indigo-600 { background-color: #4f46e5; }
+[data-look="dark"] .bg-rose-600 { background-color: #be123c; }
+[data-look="dark"] .hover\:bg-indigo-700:hover { background-color: #5d55f0; }
+[data-look="dark"] .hover\:bg-rose-700:hover { background-color: #d61a48; }
+/* What dims the app behind a window has to stay dark. */
+[data-look="dark"] .bg-slate-900\/60 { background-color: rgb(0 0 0 / 0.65); }
+/* Behind the page: further back than the panels, not nearer. */
+[data-look="dark"] main.bg-slate-200 { background-color: #0d1017; }
+/* The full-screen preview is dark already, so it keeps the ordinary palette. */
+[data-look="dark"] .sb-always-dark {
+  --color-white: #fff;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
 }
 
 /* Colour-picker sliders: the track shows the channel's gradient, so the browser's

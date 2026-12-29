@@ -361,7 +361,7 @@ is now let through. If you add another box to the bar, it has to be an `<input>`
 
 ### Undo
 
-⌘Z and ⇧⌘Z (or Ctrl, or the arrows in the toolbar) step through the last hundred changes,
+⌘Z and ⌘Y (or ⇧⌘Z, or Ctrl, or the arrows in the toolbar) step through the last hundred changes,
 wherever the caret is. `src/lib/history.ts` keeps the old `Site` objects; they share
 everything that didn't change, so keeping them is cheap.
 
@@ -376,9 +376,27 @@ everything that didn't change, so keeping them is cheap.
 
 ### Other keys
 
-⌘S saves, ⌘D copies the selected block and Delete removes it (or Ctrl). The last two do
-nothing while there's a caret in some text. As with undo, the frame listens too, and passes
-them on as `sb:key`.
+⌘S saves (or Ctrl). ⌘C, ⌘X and ⌘V copy, cut and paste the selected block, even into another
+site; ⌘D duplicates it, Delete removes it and Esc lets go of it. ⌘K turns the selected words
+into a link. While there's a caret in some text, the block ones leave the keys to the text.
+As with undo, the frame listens too, and passes them on as `sb:key`. **Settings** lists them.
+
+### Settings
+
+Two kinds, kept apart. **This site** is part of the site and goes wherever it goes: the name,
+description and language, the menu, dark colours for visitors whose device is dark, and
+whether links to other sites open a new tab. **App** is how you like the builder, kept in
+this browser by `src/lib/prefs.ts` and never put in a site.
+
+- **Dark mode turns the palette over** in `globals.css`, instead of adding a `dark:` to every
+  class: white means "the panel" and slate-900 means "the words", so changing what they are
+  changes everything. A script in the page's head picks before anything is painted, because
+  by the time React runs a white screen has already flashed. The page being built is in a
+  frame, and isn't touched.
+- **A backup** is every saved site in one file. Putting it back never replaces anything. It
+  doesn't hold the keys to live pages, so in a new browser they stay up but can't be changed.
+- **Saving by itself** waits for a change, so looking at a template doesn't fill My sites. A
+  site you've just deleted from there isn't put back because it's still on screen.
 
 ### Your own pictures
 

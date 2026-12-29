@@ -10,6 +10,28 @@ import type { Page, Site } from "./types";
 /** A value written into a script, where "</script>" would end it early. */
 const inScript = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
 
+/** Is a page this colour already dark? Anything but #rgb or #rrggbb counts as no. */
+function isDark(color: string): boolean {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color)?.[1];
+  if (!hex) return false;
+  const parts = hex.length === 3 ? [...hex].map((c) => c + c) : hex.match(/../g)!;
+  const [r, g, b] = parts.map((part) => parseInt(part, 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 < 90;
+}
+
+/**
+ * The same page after dark. The accent is kept where it's a background, since
+ * the words on it are white; where it's the words, it's lightened to be read.
+ */
+const NIGHT_CSS = `
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --bg: #12141a; --text: #e9ebf0; --muted: #a5adbb; }
+  a:not(.btn, .link-btn, .nav-brand, [data-nav]), .btn--outline, .btn--soft, .btn--link,
+  .site-nav nav a[aria-current="page"], .faq__q::after {
+    color: color-mix(in srgb, var(--accent) 55%, #fff);
+  }
+}`;
+
 /** The stylesheet that ships with every exported site. */
 export function siteCss(site: Site): string {
   const t = cleanTheme(site.theme);
@@ -247,7 +269,7 @@ body:has(.page:not([hidden]) .site-footer--bottom) .page:not([hidden]) { flex: 1
   top: 0;
   backdrop-filter: blur(8px);
   z-index: 10;
-}
+}${site.navScrolls ? "\n.site-nav { position: static; }" : ""}
 .nav-inner {
   max-width: var(--width);
   margin: 0 auto;
@@ -284,6 +306,10 @@ body:has(.page:not([hidden]) .site-footer--bottom) .page:not([hidden]) { flex: 1
   .nav-inner { padding: 10px 16px; gap: 12px; }
 }`;
 }
+
+/** Send links that leave the site to a tab of their own. */
+const inNewTabs = (html: string) =>
+  html.replace(/<a (?![^>]*\starget=)(?=[^>]*href="https?:)/gi, '<a target="_blank" rel="noopener" ');
 
 /** The blocks of one page. */
 function pageBlocks(page: Page, site: Site, withIds: boolean): string {
@@ -581,12 +607,15 @@ ${pageBlocks(page, site, false)}
 <title>${esc(site.title)}</title>
 ${aboutTags(site)}
 <style>
-${siteCss(site)}
+${siteCss(site)}${
+    // Not on the start screen's little pictures, which show what you made.
+    site.night && interactive && !isDark(cleanTheme(site.theme).bg) ? NIGHT_CSS : ""
+  }
 </style>
 </head>
 <body>
 ${navHtml(site, site.pages[0]?.slug ?? "")}<main>
-${pages}
+${site.newTabs ? inNewTabs(pages) : pages}
 </main>
 ${interactive ? routingScript(site) + formScript(site, origin, !!opts.guardExternalLinks) : ""}${
     opts.guardExternalLinks ? EXTERNAL_LINK_GUARD : ""
