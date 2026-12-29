@@ -86,6 +86,9 @@ a { color: var(--accent); }
   max-width: 34em;
   margin: 14px auto 0;
 }
+/* The line is narrower than the hero, so it has to be put on the same side as its words. */
+.hero[style*="text-align:left"] .lead { margin-left: 0; }
+.hero[style*="text-align:right"] .lead { margin-right: 0; }
 .hero__inner { width: 100%; }
 .hero--compact { padding: 32px 0 28px; }
 .hero--tall { padding: 96px 0 92px; }
@@ -299,7 +302,8 @@ body:has(.page:not([hidden]) .site-footer--bottom) .page:not([hidden]) { flex: 1
 }
 @media (max-width: 600px) {
   .block { padding: calc(var(--pad) * 0.8) 0; }
-  .hero { padding: 40px 0 32px; }
+  .hero { padding-block: 40px 32px; }
+  .hero--tint, .hero--gradient { padding-inline: 20px; }
   .hero--screen { min-height: 70vh; }
   .grid--2, .grid--3, .grid--4 { grid-template-columns: 1fr; }
   .gallery--3 { grid-template-columns: repeat(2, 1fr); }

@@ -89,13 +89,16 @@ Everything else is behind the dots, which get a red spot when there's a message 
 
 ## Templates
 
-The home page has five templates, or Blank, and **Home** in the toolbar goes back to it any
+The home page has eight templates, or Blank, and **Home** in the toolbar goes back to it any
 time. Opening another site can't lose the one that's open: if it's been changed it's saved
 first, and if that's switched off, or there's no room, you're asked.
 
 The thumbnails are not screenshots — each one is the template *actually rendered* in a
 shrunken iframe, by the same `exportHtml()` used for the real download. So a thumbnail
 can never go stale or lie about what you'll get.
+
+Their photos come from Picsum by number (`photo(292)`), not at random, so a restaurant always
+gets vegetables. They're there to be replaced.
 
 Templates live in `src/lib/templates.ts`. To add one, append to `TEMPLATES`:
 

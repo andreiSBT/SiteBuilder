@@ -12,7 +12,7 @@ import { Tip } from "./Tooltip";
 const THUMB_WIDTH = 1100; // the width we pretend the page is, before scaling down
 
 /** The templates worth showing off at the top, each a different sort of site. */
-const SHOWN = ["event", "portfolio", "practice", "article"];
+const SHOWN = ["restaurant", "portfolio", "event", "practice"];
 
 const FACTS = [
   ["Type straight on the page", "Click any words and change them. What you see is the site itself, not a form about it."],
