@@ -61,14 +61,18 @@ body {
 [data-look="dark"] :is(.bg-indigo-600, .bg-rose-600) { --color-white: #fff; }
 [data-look="dark"] .bg-indigo-600 { background-color: #4f46e5; }
 [data-look="dark"] .bg-rose-600 { background-color: #be123c; }
-[data-look="dark"] .hover\:bg-indigo-700:hover { background-color: #5d55f0; }
+[data-look="dark"] .hover\:bg-indigo-700:hover:not(.sb-own-palette *) { background-color: #5d55f0; }
 [data-look="dark"] .hover\:bg-rose-700:hover { background-color: #d61a48; }
 /* What dims the app behind a window has to stay dark. */
 [data-look="dark"] .bg-slate-900\/60 { background-color: rgb(0 0 0 / 0.65); }
 /* Behind the page: further back than the panels, not nearer. */
 [data-look="dark"] main.bg-slate-200 { background-color: #0d1017; }
-/* The full-screen preview is dark already, so it keeps the ordinary palette. */
-[data-look="dark"] .sb-always-dark {
+/* Coloured or dark already in either look, so these keep the ordinary palette. */
+[data-look="dark"] .sb-own-palette {
+  --color-indigo-50: #eef2ff;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-300: #a3b3ff;
+  --color-indigo-700: #4338ca;
   --color-white: #fff;
   --color-slate-200: #e2e8f0;
   --color-slate-300: #cbd5e1;
@@ -78,6 +82,9 @@ body {
   --color-slate-800: #1e293b;
   --color-slate-900: #0f172a;
 }
+
+/* On the way to the editor. See LOOK_SCRIPT. */
+[data-at="edit"] .sb-home { visibility: hidden; }
 
 /* Colour-picker sliders: the track shows the channel's gradient, so the browser's
    default filled track would hide it. */

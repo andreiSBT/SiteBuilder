@@ -77,8 +77,11 @@ never string-interpolate a prop straight into HTML.
 throws the caret to the start. Edits arriving from the frame skip exactly one rebuild, and
 selecting a block moves the outline by `postMessage` rather than re-rendering.
 
+**Every rebuild is a new frame, in `PreviewFrame`.** Changing `srcDoc` on a frame that's already
+there adds a step to the browser's history, and Back stops leaving the editor.
+
 **The preview is sandboxed and the app cannot reach into it.** The two halves talk by
-`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:history`, `sb:key` and `sb:file` come out, `sb:cmd` goes in.
+`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:history`, `sb:key`, `sb:ready` and `sb:file` come out, `sb:cmd` goes in.
 `allow-popups` and `allow-modals` are deliberately not granted. Anything that drags must
 bracket itself with `sb:dragging`, or the app will replace the document mid-drag and take
 away the handle the pointer is holding.

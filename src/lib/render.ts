@@ -608,7 +608,7 @@ ${pageBlocks(page, site, false)}
 ${aboutTags(site)}
 <style>
 ${siteCss(site)}${
-    // Not on the start screen's little pictures, which show what you made.
+    // Not on the home page's little pictures, which show what you made.
     site.night && interactive && !isDark(cleanTheme(site.theme).bg) ? NIGHT_CSS : ""
   }
 </style>
@@ -829,6 +829,9 @@ ${inlineEditorScript()}${dropPicturesScript()}${blockDragScript()}${boxHandlesSc
       parent.postMessage({ type: "sb:external", href: href }, "*");
     }
   });
+
+  // Drawn, scrolled and listening: the app can take the old frame away.
+  parent.postMessage({ type: "sb:ready" }, "*");
 })();
 </script>
 </body>

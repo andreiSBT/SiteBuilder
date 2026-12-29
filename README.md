@@ -14,7 +14,7 @@ npm run build    # production build
 
 ## Writing a site with Claude
 
-On the start screen, describe what the site is for and Claude writes the blocks: real
+On the home page, describe what the site is for and Claude writes the blocks: real
 sentences about your subject, a colour and font that suit it, and a page you can then edit
 like any other. It takes about half a minute.
 
@@ -69,10 +69,29 @@ by hand, and for a page written from nothing the block count and string lengths 
 An edit isn't capped: the caps used to apply there too, and asking for a shorter headline
 quietly cut a long page down to fourteen blocks.
 
+## The home page and the editor
+
+The address by itself is the home page, and `#edit` is the editor, so Back goes from one to
+the other and a reload stays where it was. It's all still one component holding one site; only
+what's drawn changes. The home page is what the server sends, so there's something to read
+before any script runs, and the script in the page's head hides it from somebody on their way
+to the editor. **Settings** can make the bare address go straight to the last site.
+
+Back only works because every rebuild of the preview is a new frame (`PreviewFrame`). Giving
+the same frame a new document is a navigation as far as the browser is concerned, so three
+edits used to put three old previews between you and the home page. The old frame stays on top
+until the new one says `sb:ready`, or every change would blink. And nothing is built while the
+home page is showing: a document replaced while it was still loading sometimes left a preview
+that looked right and ignored every click.
+
+The toolbar keeps what's used all the time: undo, redo, phone size, Preview and Publish.
+Everything else is behind the dots, which get a red spot when there's a message waiting.
+
 ## Templates
 
-The first time you open the app you get a **start screen**: five templates, or Blank.
-The **New** button in the toolbar brings it back any time.
+The home page has five templates, or Blank, and **Home** in the toolbar goes back to it any
+time. Opening another site can't lose the one that's open: if it's been changed it's saved
+first, and if that's switched off, or there's no room, you're asked.
 
 The thumbnails are not screenshots — each one is the template *actually rendered* in a
 shrunken iframe, by the same `exportHtml()` used for the real download. So a thumbnail
@@ -121,14 +140,14 @@ it was clipped by that panel's scrolling and painted underneath the side panels.
 layers, highest last:
 
 ```
-preview / start screen  50
+preview                 50
 format bar              95
 the bar's own dropdowns 110
 dialogs                 130
 tooltips                140
 ```
 
-The bar hides itself in full-screen preview and on the start screen, where there's nothing
+The bar hides itself in full-screen preview and on the home page, where there's nothing
 to format.
 
 ### How it works
@@ -395,7 +414,7 @@ this browser by `src/lib/prefs.ts` and never put in a site.
   frame, and isn't touched.
 - **A backup** is every saved site in one file. Putting it back never replaces anything. It
   doesn't hold the keys to live pages, so in a new browser they stay up but can't be changed.
-- **Saving by itself** waits for a change, so looking at a template doesn't fill My sites. A
+- **Saving by itself** is on unless you switch it off. It waits for a change, so looking at a template doesn't fill your list. A
   site you've just deleted from there isn't put back because it's still on screen.
 
 ### Your own pictures
@@ -710,15 +729,15 @@ success rather than errors — that's what republishing looks like.
 
 Two kinds, deliberately:
 
-- **Save** keeps the site *inside the app*, in the browser. Your sites show up on the
-  start screen with live thumbnails — open, copy, or delete them there. After the first
-  Save, edits keep saving themselves, so it's one click ever, not one click per change.
+- **Inside the app**, in the browser, a site is saved as soon as you change it, and keeps
+  being saved after that. Your sites show up on the home page with live thumbnails — open,
+  copy, or delete them there. The word beside the title says whether it's been saved.
 - **Download** saves one `.html` file that is both things at once: a finished web page
   anyone can open, *and* the project. **Open a file…** takes it straight back, so there's
   no second file to keep track of.
 
 In-app saving uses the browser's `localStorage` (a few MB, this browser only). If it
-fills up, the Save button says "No space" rather than pretending it worked — that's when
+fills up, it says "No space" rather than pretending it worked — that's when
 to download a project file.
 
 - Work in progress autosaves to `localStorage`, so a refresh never loses anything.
@@ -835,7 +854,7 @@ src/lib/blocks.ts      every block: its fields, its defaults, its toHtml()
 src/lib/render.ts      the site stylesheet + full-document builder
 src/components/Editor.tsx     the 3-column app (palette | preview | inspector)
 src/components/Inspector.tsx  builds the edit form from a block's `fields`
-src/components/StartScreen.tsx the template picker, with live-rendered thumbnails
+src/components/HomePage.tsx    the front page: your sites, templates, live thumbnails
 src/lib/templates.ts          the starting-point sites
 src/lib/site.ts               pages, slugs, and the save-file migration
 src/lib/projects.ts           the in-app saved-sites store

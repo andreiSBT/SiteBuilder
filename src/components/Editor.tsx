@@ -23,7 +23,7 @@ import {
 } from "@/lib/projects";
 import { useDialog, useDialogOpen } from "./Dialogs";
 import { isBackup, makeBackup, restoreBackup } from "@/lib/backup";
-import { readPrefs } from "@/lib/prefs";
+import { EDIT_HASH, SITE_KEY, readPrefs } from "@/lib/prefs";
 import { useHistory } from "./useHistory";
 import { useLook, usePrefs } from "./usePrefs";
 import { useAccount } from "./useAccount";
@@ -32,8 +32,11 @@ import { deleteFromCloud, forgetAccount, outliveAccount, type SyncChange } from 
 import AccountDialog from "./AccountDialog";
 import AiChat from "./AiChat";
 import FormatBar, { type Command, type SelectionState } from "./FormatBar";
+import HomePage from "./HomePage";
 import InboxDialog from "./InboxDialog";
 import Logo from "./Logo";
+import Menu from "./Menu";
+import { PreviewFrame, type PreviewDoc } from "./PreviewFrame";
 import {
   FieldList,
   GoToPageContext,
@@ -46,10 +49,11 @@ import { externalLinkPrompt, isOpenable } from "./LinkPrompt";
 import PreviewOverlay from "./PreviewOverlay";
 import PublishDialog from "./PublishDialog";
 import SettingsDialog from "./SettingsDialog";
-import StartScreen, { UnreadBadge } from "./StartScreen";
 
-const STORAGE_KEY = "sitebuilder:site:v1";
+const STORAGE_KEY = SITE_KEY;
 const CURRENT_KEY = "sitebuilder:current-project:v1";
+/** Set while the open site is a template nobody has changed yet. */
+const UNTOUCHED_KEY = "sitebuilder:untouched:v1";
 /** The last block copied. Kept here so it can be pasted into another site. */
 const COPIED_KEY = "sitebuilder:copied-block:v1";
 
@@ -106,7 +110,8 @@ export default function Editor() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [pageDragIndex, setPageDragIndex] = useState<number | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [showStart, setShowStart] = useState(false);
+  // The home page is what the server sends, so it's there before any of this runs.
+  const [showStart, setShowStart] = useState(true);
   const [isFirstRun, setIsFirstRun] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showPublish, setShowPublish] = useState(false);
@@ -115,8 +120,17 @@ export default function Editor() {
   const [showSettings, setShowSettings] = useState(false);
   const prefs = usePrefs();
   useLook(prefs.look);
-  // Taken out of My sites on purpose, so saving by itself mustn't put it back.
-  const keepUnsaved = useRef(false);
+  /**
+   * The site exactly as it was when it didn't need keeping: a template just
+   * opened, or one just deleted. Any change makes a new object, so the moment
+   * it isn't this one any more, there's something worth saving.
+   */
+  const untouched = useRef<Site | null>(null);
+  const leaveUnsaved = (site: Site | null) => {
+    untouched.current = site;
+    if (site) localStorage.setItem(UNTOUCHED_KEY, "1");
+    else localStorage.removeItem(UNTOUCHED_KEY);
+  };
   const [externalHref, setExternalHref] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -150,7 +164,8 @@ export default function Editor() {
   const editingInFrame = useRef(false);
   const rebuildWhenDone = useRef(false);
   const [rebuildTick, setRebuildTick] = useState(0);
-  const [previewDoc, setPreviewDoc] = useState("");
+  const [previewDoc, setPreviewDoc] = useState<PreviewDoc | null>(null);
+  const builds = useRef(0);
   // A block type on its way from the palette onto the page.
   const paletteDrag = useRef<{
     type: BlockType;
@@ -180,25 +195,43 @@ export default function Editor() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        openSite(migrate(JSON.parse(saved)));
+        const site = migrate(JSON.parse(saved));
+        if (localStorage.getItem(UNTOUCHED_KEY)) untouched.current = site;
+        openSite(site);
         restored = true;
       }
     } catch {
       // A corrupted save shouldn't stop the editor from opening.
     }
-    // Nothing to come back to? Offer templates instead of a mystery blank page.
-    if (!restored) {
-      setIsFirstRun(true);
-      setShowStart(true);
-    } else if (readPrefs().start === "home") {
-      setShowStart(true);
+    // Nothing to come back to? Then the home page, whatever the address says.
+    if (!restored) setIsFirstRun(true);
+    else if (window.location.hash === EDIT_HASH || readPrefs().opens === "last") {
+      setShowStart(false);
     }
     setLoaded(true);
   }, [openSite]);
 
+  // The editor has an address of its own, so Back leaves it for the home page
+  // rather than for whatever came before Sitebuilder.
+  useEffect(() => {
+    if (!loaded) return;
+    delete document.documentElement.dataset.at;
+    const { hash, pathname, search } = window.location;
+    if (showStart === (hash !== EDIT_HASH)) return;
+    window.history.pushState(null, "", pathname + search + (showStart ? "" : EDIT_HASH));
+    window.scrollTo(0, 0);
+  }, [loaded, showStart]);
+
+  useEffect(() => {
+    const onMove = () => setShowStart(isFirstRun || window.location.hash !== EDIT_HASH);
+    window.addEventListener("popstate", onMove);
+    return () => window.removeEventListener("popstate", onMove);
+  }, [isFirstRun]);
+
   // Autosave.
   useEffect(() => {
     if (!loaded || isFirstRun) return;
+    if (untouched.current && untouched.current !== site) leaveUnsaved(null);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(site));
       // Once a site has been saved in the app, keep that copy up to date too,
@@ -224,7 +257,7 @@ export default function Editor() {
         localStorage.setItem(CURRENT_KEY, change.to);
       } else if (change.what === "removed") {
         // Deleted from another computer. It stays on screen, just not saved.
-        keepUnsaved.current = true;
+        leaveUnsaved(site);
         setProjectId(null);
         localStorage.removeItem(CURRENT_KEY);
       } else {
@@ -458,6 +491,15 @@ export default function Editor() {
             ),
           })),
         }));
+      } else if (data?.type === "sb:ready") {
+        // A new frame, so nobody is typing in it yet. The one it replaces may
+        // have gone with the caret still in it, and never said it had stopped.
+        if (e.source !== previewFrame.current?.contentWindow) return;
+        editingInFrame.current = false;
+        if (rebuildWhenDone.current && !dragInFrame.current) {
+          rebuildWhenDone.current = false;
+          setRebuildTick((tick) => tick + 1);
+        }
       } else if (data?.type === "sb:editing") {
         editingInFrame.current = !!data.active;
         // Anything that wanted a rebuild while they were typing happens now.
@@ -836,7 +878,8 @@ export default function Editor() {
         return;
       }
       const parsed = migrate(raw);
-      keepUnsaved.current = false;
+      if (!(await keepCurrent())) return;
+      leaveUnsaved(null);
       openSite(parsed);
       // Or nothing after this would be autosaved until the next reload.
       setIsFirstRun(false);
@@ -925,11 +968,13 @@ export default function Editor() {
     };
   });
 
+  const hasWork = site.pages.some((p) => p.blocks.length > 0);
+
   // Once it's been changed: opening a template to look at it isn't worth keeping.
   useEffect(() => {
-    if (!prefs.autosave || projectId || !undoTo || isFirstRun || showStart) return;
+    if (!prefs.autosave || projectId || !loaded || isFirstRun || !hasWork) return;
     const timer = window.setTimeout(() => {
-      if (keepUnsaved.current) return;
+      if (untouched.current === site) return;
       const id = saveProject(site, site.title);
       if (!id) return;
       setProjectId(id);
@@ -937,7 +982,7 @@ export default function Editor() {
       refreshSaved();
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [prefs.autosave, projectId, undoTo, isFirstRun, showStart, site, refreshSaved]);
+  }, [prefs.autosave, projectId, loaded, isFirstRun, hasWork, site, refreshSaved]);
 
   const saveCopy = () => {
     const id = saveProject(copyOf(site), `${site.title} copy`);
@@ -952,12 +997,33 @@ export default function Editor() {
     sync();
     dialog.alert({
       title: "Copy saved",
-      message: `It's in "My sites", called "${site.title} copy".`,
+      message: `It's on the home page, called "${site.title} copy".`,
     });
   };
 
-  const openSaved = (project: SavedProject) => {
-    keepUnsaved.current = false;
+  /** Before another site takes this one's place. False means don't. */
+  const keepCurrent = async (): Promise<boolean> => {
+    if (projectId || !hasWork || untouched.current === site) return true;
+    if (prefs.autosave && saveProject(site, site.title)) {
+      refreshSaved();
+      return true;
+    }
+    return dialog.confirm({
+      title: `"${site.title}" isn't saved`,
+      message: "Opening something else replaces it, and it can't be got back.",
+      confirmLabel: "Replace it",
+      danger: true,
+    });
+  };
+
+  const goHome = () => {
+    refreshSaved();
+    setShowStart(true);
+  };
+
+  const openSaved = async (project: SavedProject) => {
+    if (!(await keepCurrent())) return;
+    leaveUnsaved(null);
     openSite(project.site);
     setProjectId(project.id);
     localStorage.setItem(CURRENT_KEY, project.id);
@@ -994,7 +1060,7 @@ export default function Editor() {
     }
     deleteProject(project.id);
     if (projectId === project.id) {
-      keepUnsaved.current = true;
+      leaveUnsaved(site);
       setProjectId(null);
       localStorage.removeItem(CURRENT_KEY);
     }
@@ -1007,23 +1073,21 @@ export default function Editor() {
     sync();
   };
 
-  const startNew = async () => {
-    const hasWork = site.pages.some((p) => p.blocks.length > 0);
-    if (hasWork) {
-      const ok = await dialog.confirm({
-        title: "Start a new site?",
-        message: projectId
-          ? "Your current site is saved, so you can open it again from My sites."
-          : "Your current site hasn't been saved in the app, so it will be lost.",
-        confirmLabel: "Start new",
-        danger: !projectId,
-      });
-      if (!ok) return;
-    }
-    setShowStart(true);
-  };
-
   useEffect(() => {
+    // Nothing to build behind the home page. Keeping the last document around
+    // would also put it in the frame for an instant when the editor opens, and
+    // replacing a document that's still loading can leave a preview that looks
+    // right and ignores every click.
+    if (!loaded || showStart) {
+      skipPreviewRebuild.current = false;
+      editingInFrame.current = false;
+      dragInFrame.current = false;
+      rebuildWhenDone.current = false;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPreviewDoc(null);
+      setDraggingInFrame(false);
+      return;
+    }
     // Skip exactly one rebuild after an edit that came from inside the frame:
     // replacing the document would throw away the caret mid-word.
     if (skipPreviewRebuild.current) {
@@ -1043,12 +1107,15 @@ export default function Editor() {
       scrolledPage.current = pageId;
       frameScroll.current = 0;
     }
-    setPreviewDoc(previewHtml(site, pageId, selectedId, frameScroll.current));
+    setPreviewDoc({
+      id: ++builds.current,
+      html: previewHtml(site, pageId, selectedId, frameScroll.current),
+    });
     // selectedId deliberately isn't a dependency: selecting a block only moves
     // an outline, and rebuilding the document for that would drop the caret the
     // click just placed. The frame is told about it instead, below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site, activePage, rebuildTick]);
+  }, [site, activePage, rebuildTick, loaded, showStart]);
 
   useEffect(() => {
     previewFrame.current?.contentWindow?.postMessage(
@@ -1176,8 +1243,9 @@ export default function Editor() {
     [selectedId]
   );
 
-  const startFrom = (next: Site) => {
-    keepUnsaved.current = false;
+  const startFrom = async (next: Site) => {
+    if (!(await keepCurrent())) return;
+    leaveUnsaved(next);
     openSite(next);
     setProjectId(null);
     localStorage.removeItem(CURRENT_KEY);
@@ -1268,9 +1336,23 @@ export default function Editor() {
       <ThemeContext.Provider value={site.theme}>
       <GoToPageContext.Provider value={goToPage}>
       <InlineSyncContext.Provider value={syncToPage}>
-      <div className="flex h-screen flex-col bg-slate-100 text-slate-900">
+      <div className={showStart ? "" : "flex h-screen flex-col bg-slate-100 text-slate-900"}>
+        <input
+          autoComplete="off"
+          ref={fileInput}
+          type="file"
+          accept=".html,.json,text/html,application/json"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) openProject(f);
+            e.target.value = "";
+          }}
+        />
         {showStart && (
-          <StartScreen
+          <HomePage
+            current={loaded && !isFirstRun && hasWork ? { site, projectId } : null}
+            onContinue={() => setShowStart(false)}
             saved={saved}
             onPickTemplate={startFrom}
             onOpenSaved={openSaved}
@@ -1289,7 +1371,6 @@ export default function Editor() {
                     onMessages: () => setShowInbox(true),
                   }
             }
-            onCancel={isFirstRun ? undefined : () => setShowStart(false)}
           />
         )}
 
@@ -1387,123 +1468,96 @@ export default function Editor() {
           />
         )}
 
-        {/* Toolbar */}
-        <header className="flex items-center gap-3 whitespace-nowrap border-b border-slate-200 bg-white px-4 py-2.5">
-          <div className="flex items-center gap-2 font-semibold">
-            <Logo size={26} />
-            <span className="hidden xl:inline">Sitebuilder</span>
-          </div>
-
+        {!showStart && (
+        <>
+        {/* Toolbar: what's needed all the time. The rest is behind the dots. */}
+        <header className="flex items-center gap-2 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2">
+          <Tip label="Home: your sites, and new ones">
+            <button
+              onClick={goHome}
+              aria-label="Home"
+              className="flex shrink-0 items-center gap-1.5 rounded-md py-1 pl-1 pr-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100"
+            >
+              <Logo size={24} />
+              Home
+            </button>
+          </Tip>
+          <span className="h-5 w-px shrink-0 bg-slate-200" />
           <input
             autoComplete="off"
             value={site.title}
             onChange={(e) => setSite((s) => ({ ...s, title: e.target.value }))}
-            className="ml-2 w-24 rounded-md xl:w-48 border border-transparent px-2 py-1 text-sm font-medium hover:border-slate-200 focus:border-indigo-500 focus:outline-none"
+            className="w-32 rounded-md border border-transparent px-2 py-1 text-sm font-medium hover:border-slate-200 focus:border-indigo-500 focus:outline-none lg:w-44"
             aria-label="Site title"
           />
+          <Tip
+            label={
+              projectId ? "Kept in this browser as you work" : "Save it, so it's there on the home page"
+            }
+          >
+            <button
+              onClick={saveToApp}
+              className={`shrink-0 rounded-md px-1.5 py-1 text-xs transition hover:bg-slate-100 ${
+                saveState === "error"
+                  ? "text-rose-600"
+                  : saveState === "saved"
+                    ? "text-emerald-700"
+                    : "text-slate-400"
+              }`}
+            >
+              {saveState === "error" ? "No space" : projectId ? "Saved" : "Not saved"}
+            </button>
+          </Tip>
 
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             <ToolbarIcon title="Undo" keys="⌘Z" disabled={!undoTo} onClick={() => step(false)}>
               <TurnArrow />
             </ToolbarIcon>
             <ToolbarIcon title="Redo" keys="⌘Y" disabled={!redoTo} onClick={() => step(true)}>
               <TurnArrow forward />
             </ToolbarIcon>
-            <div className="flex rounded-md border border-slate-200 p-0.5">
-              {(["desktop", "mobile"] as const).map((d) => (
-                <button
-                  key={d}
-                  onClick={() => setDevice(d)}
-                  className={`rounded px-2.5 py-1 text-xs font-medium capitalize transition ${
-                    device === d ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {d}
-                </button>
-              ))}
-            </div>
-
-            <input
-            autoComplete="off"
-              ref={fileInput}
-              type="file"
-              accept=".html,.json,text/html,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) openProject(f);
-                e.target.value = "";
-              }}
-            />
-            <ToolbarBtn onClick={startNew}>New</ToolbarBtn>
-            <ToolbarBtn onClick={() => setShowStart(true)}>My sites</ToolbarBtn>
-
-            <Tip
-              label={
-                projectId
-                  ? "Saved in the app, and keeping itself up to date (⌘S)"
-                  : "Save this site inside the app (⌘S)"
-              }
+            <ToolbarIcon
+              title="Phone size"
+              pressed={device === "mobile"}
+              onClick={() => setDevice((d) => (d === "mobile" ? "desktop" : "mobile"))}
             >
-              <button
-                onClick={saveToApp}
-                className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
-                saveState === "saved"
-                    ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                    : saveState === "error"
-                      ? "border-rose-300 bg-rose-50 text-rose-700"
-                      : "border-slate-200 text-slate-700 hover:bg-slate-50"
-                }`}
-              >
-                {saveState === "saved" ? "Saved ✓" : saveState === "error" ? "No space" : "Save"}
-              </button>
-            </Tip>
-            <ToolbarIcon title="Save a copy" onClick={saveCopy}>
-              ⧉
+              <Phone />
             </ToolbarIcon>
-
-            <ToolbarBtn onClick={() => setShowPreview(true)}>Preview</ToolbarBtn>
-            <Tip label="Saves one .html file: a real web page, which you can also open here again">
-              <button
-                onClick={download}
-                className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Download
-              </button>
-            </Tip>
-            <ToolbarIcon title="Settings" onClick={() => setShowSettings(true)}>
-              <Sliders />
-            </ToolbarIcon>
-            {user && (
-              <ToolbarBtn onClick={() => setShowInbox(true)}>
-                Messages
-                <UnreadBadge count={inbox.unread} />
-              </ToolbarBtn>
-            )}
-            {account.status !== "asking" &&
-              (user ? (
-                <Tip label={account.syncError ?? `Signed in as ${user.email}`}>
-                  <button
-                    onClick={() => setShowAccount(true)}
-                    aria-label="Your account"
-                    className={`grid h-7 w-7 place-items-center rounded-full text-xs font-semibold uppercase transition ${
-                      account.syncError
-                        ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
-                        : "bg-indigo-100 text-indigo-700 hover:bg-indigo-200"
-                    }`}
-                  >
-                    {[...(user.name || user.email)][0]}
-                  </button>
-                </Tip>
-              ) : (
-                <ToolbarBtn onClick={signIn}>Sign in</ToolbarBtn>
-              ))}
+          </div>
+          <span className="h-5 w-px shrink-0 bg-slate-200" />
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={() => setShowPreview(true)}
+              className="rounded-md px-3 py-1.5 text-[13px] font-medium text-slate-700 transition hover:bg-slate-100"
+            >
+              Preview
+            </button>
             <button
               onClick={() => setShowPublish(true)}
-              className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
+              className="rounded-md bg-indigo-600 px-3.5 py-1.5 text-[13px] font-semibold text-white transition hover:bg-indigo-700"
             >
               Publish
             </button>
+            <Menu
+              label="More"
+              dot={inbox.unread > 0 || !!account.syncError}
+              items={[
+                { label: "Save", hint: "⌘S", onClick: saveToApp },
+                { label: "Save a copy", onClick: saveCopy },
+                { label: "Download as a file", onClick: download },
+                { label: "Open a file", onClick: () => fileInput.current?.click() },
+                "line",
+                ...(user
+                  ? [{ label: "Messages", badge: inbox.unread, onClick: () => setShowInbox(true) }]
+                  : []),
+                { label: "Settings", onClick: () => setShowSettings(true) },
+                ...(account.status === "asking"
+                  ? []
+                  : user
+                    ? [{ label: "Your account", onClick: () => setShowAccount(true) }]
+                    : [{ label: "Sign in", onClick: signIn }]),
+              ]}
+            />
           </div>
         </header>
 
@@ -1718,13 +1772,7 @@ export default function Editor() {
                   onCommand={sendCommand}
                 />
               )}
-              <iframe
-                ref={previewFrame}
-                title="Live preview"
-                srcDoc={previewDoc}
-                sandbox="allow-scripts"
-                className="h-full w-full rounded-xl border-0"
-              />
+              {previewDoc && <PreviewFrame doc={previewDoc} frame={previewFrame} />}
             </div>
           </main>
 
@@ -1912,6 +1960,8 @@ export default function Editor() {
             </footer>
           </aside>
         </div>
+        </>
+        )}
       </div>
       </InlineSyncContext.Provider>
       </GoToPageContext.Provider>
@@ -1940,7 +1990,7 @@ function FormStatus({
   const words = elsewhere
     ? "Messages from this form go to somebody else's account."
     : connected
-      ? "Connected. Messages turn up under Messages, at the top."
+      ? "Connected. They turn up under Messages, on the home page."
       : signedIn
         ? "Connecting this form to your account…"
         : available
@@ -1986,17 +2036,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function ToolbarBtn({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-    >
-      {children}
-    </button>
-  );
-}
-
 /** Drawn rather than typed: the arrow characters are unreadable in some fonts. */
 function TurnArrow({ forward }: { forward?: boolean }) {
   return (
@@ -2015,8 +2054,7 @@ function TurnArrow({ forward }: { forward?: boolean }) {
   );
 }
 
-/** Drawn for the same reason: the gear character is an emoji on some systems. */
-function Sliders() {
+function Phone() {
   return (
     <svg
       viewBox="0 0 16 16"
@@ -2027,9 +2065,8 @@ function Sliders() {
       strokeWidth="1.5"
       strokeLinecap="round"
     >
-      <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
-      <circle cx="10" cy="5" r="2" />
-      <circle cx="6" cy="11" r="2" />
+      <rect x="4" y="1.75" width="8" height="12.5" rx="1.75" />
+      <path d="M7.25 11.75h1.5" />
     </svg>
   );
 }
@@ -2039,6 +2076,7 @@ function ToolbarIcon({
   onClick,
   title,
   keys,
+  pressed,
   disabled,
 }: {
   children: React.ReactNode;
@@ -2046,6 +2084,8 @@ function ToolbarIcon({
   title: string;
   /** The shortcut for it, if it has one. */
   keys?: string;
+  /** For one that stays on: whether it is. */
+  pressed?: boolean;
   disabled?: boolean;
 }) {
   return (
@@ -2054,7 +2094,10 @@ function ToolbarIcon({
         onClick={onClick}
         disabled={disabled}
         aria-label={title}
-        className="grid h-7 w-7 place-items-center rounded-md border border-slate-200 text-xs text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-30"
+        aria-pressed={pressed}
+        className={`grid h-8 w-8 place-items-center rounded-md transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-30 ${
+          pressed ? "bg-indigo-50 text-indigo-700" : "text-slate-600"
+        }`}
       >
         {children}
       </button>

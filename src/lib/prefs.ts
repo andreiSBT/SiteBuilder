@@ -1,9 +1,9 @@
 /** How somebody likes the app itself. Kept in this browser, and never in a site. */
 export type Prefs = {
   look: "auto" | "light" | "dark";
-  /** What opening the app shows: the site from last time, or all of them. */
-  start: "last" | "home";
-  /** Save a new site as soon as it's changed, without Save being pressed. */
+  /** What the address by itself shows: the home page, or the last site. */
+  opens: "home" | "last";
+  /** Save a new site as soon as it's changed, without being asked. */
   autosave: boolean;
   confirmDelete: boolean;
   /** Ask before following a link that leaves the site being edited. */
@@ -12,8 +12,8 @@ export type Prefs = {
 
 export const DEFAULT_PREFS: Prefs = {
   look: "auto",
-  start: "last",
-  autosave: false,
+  opens: "home",
+  autosave: true,
   confirmDelete: false,
   askLinks: true,
 };
@@ -38,7 +38,7 @@ export function readPrefs(): Prefs {
   try {
     const given = JSON.parse(raw ?? "{}") ?? {};
     if (given.look === "light" || given.look === "dark") known.look = given.look;
-    if (given.start === "home") known.start = "home";
+    if (given.opens === "last") known.opens = "last";
     for (const key of ["autosave", "confirmDelete", "askLinks"] as const) {
       if (typeof given[key] === "boolean") known[key] = given[key];
     }
@@ -67,9 +67,15 @@ export function watchPrefs(tell: () => void) {
   };
 }
 
+/** Where the open site is kept, and the address of the editor. */
+export const SITE_KEY = "sitebuilder:site:v1";
+export const EDIT_HASH = "#edit";
+
 /**
- * Picks light or dark before anything is painted. As words, because it goes in
+ * Picks light or dark before anything is painted, and hides the home page (which
+ * is what the server sends) from someone going straight to the editor. As words, because it goes in
  * the page's head: by the time React runs, a white screen has already flashed.
  */
-export const LOOK_SCRIPT = `(function(){var l;try{l=JSON.parse(localStorage.getItem("${KEY}")||"{}").look}catch(e){}
+export const LOOK_SCRIPT = `(function(){var p={},l;try{p=JSON.parse(localStorage.getItem("${KEY}")||"{}")||{};
+if((location.hash==="${EDIT_HASH}"||p.opens==="last")&&localStorage.getItem("${SITE_KEY}"))document.documentElement.dataset.at="edit"}catch(e){}l=p.look;
 document.documentElement.dataset.look=l==="dark"||(l!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"})()`;

@@ -45,12 +45,12 @@ const APP_FIELDS: Field[] = [
     ],
   },
   {
-    key: "start",
-    label: "When the app opens",
+    key: "opens",
+    label: "When I open Sitebuilder",
     type: "select",
     options: [
-      { value: "last", label: "Carry on with the last site" },
-      { value: "home", label: "Show all my sites" },
+      { value: "home", label: "Show the home page" },
+      { value: "last", label: "Go straight to my last site" },
     ],
   },
 ];
@@ -59,7 +59,7 @@ const APP_SWITCHES = [
   {
     key: "autosave",
     label: "Save new sites by themselves",
-    help: "They go into My sites as soon as you change something, without pressing Save.",
+    help: "They're kept under Your sites on the home page as soon as you change something.",
   },
   { key: "confirmDelete", label: "Ask before deleting a block" },
   { key: "askLinks", label: "Ask before opening a link that leaves my site" },
@@ -93,7 +93,7 @@ export default function SettingsDialog({
   onAccount,
   onClose,
 }: {
-  /** Left out on the start screen, where no site is open. */
+  /** Left out on the home page, where no site is open. */
   site: Site | null;
   onChange: (patch: Partial<Site>) => void;
   /** Whoever is signed in. */
@@ -205,7 +205,7 @@ export default function SettingsDialog({
               <Row
                 words={
                   savedCount === 0
-                    ? "Nothing in My sites to back up yet."
+                    ? "No saved sites to back up yet."
                     : `Download all ${savedCount} of your saved sites as one file.`
                 }
                 button="Download"

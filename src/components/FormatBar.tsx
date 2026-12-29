@@ -39,7 +39,7 @@ export type Command =
  * side panels. Fixed position plus a portal means nothing can cover it.
  *
  * The app's stacking order, highest last:
- *   preview / start screen 50 · format bar 95 · its dropdowns 110 ·
+ *   preview 50 · format bar 95 · its dropdowns 110 ·
  *   dialogs 130 · tooltips 140
  */
 export default function FormatBar({
