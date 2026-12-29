@@ -652,7 +652,8 @@ export function previewHtml(
 <title>${esc(site.title)}</title>
 <style>
 ${siteCss(site)}
-.sb-pick { position: relative; }
+/* The rounding is for the outlines, which follow it. A block has no background of its own. */
+.sb-pick { position: relative; border-radius: 8px; }
 .sb-pick:hover { outline: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: -1px; }
 .sb-pick[data-selected="true"] { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: -2px; }
 /* Grab here to move a block. Kept to the top-right corner, where left-aligned

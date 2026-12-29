@@ -42,12 +42,12 @@ export default function InboxDialog({
   if (!site && !name && sites.length > 0) {
     return (
       <Modal title="Messages" wide onClose={onClose}>
-        <ul className="divide-y divide-slate-100">
+        <ul className="flex flex-col gap-0.5 p-2">
           {sites.map(([id, title]) => (
             <li key={id}>
               <button
                 onClick={() => setPicked(id)}
-                className="flex w-full items-center gap-3 px-5 py-3.5 text-left transition hover:bg-slate-50"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition hover:bg-slate-50"
               >
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{title}</span>
                 {unreadIn[id] > 0 && (
@@ -97,7 +97,7 @@ export default function InboxDialog({
             : "Nothing yet. When somebody fills in a contact form on one of your sites, it turns up here."}
         </p>
       )}
-      <ul className="divide-y divide-slate-100">
+      <ul className="flex flex-col gap-0.5 p-2">
         {messages.map((message) => {
           const open = openId === message.id;
           return (
@@ -108,7 +108,7 @@ export default function InboxDialog({
                   setOpenId(open ? null : message.id);
                   if (!open && !message.read) onRead(message.id, true);
                 }}
-                className="flex w-full items-center gap-3 px-5 py-3 text-left transition hover:bg-slate-50"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition hover:bg-slate-50"
               >
                 <span
                   className={`h-2 w-2 shrink-0 rounded-full ${message.read ? "" : "bg-indigo-600"}`}
@@ -128,7 +128,7 @@ export default function InboxDialog({
                 </span>
               </button>
               {open && (
-                <div className="px-5 pb-4 pl-10">
+                <div className="px-3 pb-4 pl-8 pt-1">
                   <p className="text-xs text-slate-500">
                     {message.email}
                     {message.phone && ` · ${message.phone}`} ·{" "}

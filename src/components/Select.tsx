@@ -134,7 +134,7 @@ export default function Select({
             role="listbox"
             tabIndex={-1}
             onKeyDown={onKeyDown}
-            className="fixed z-[135] max-h-60 overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-xl"
+            className="fixed z-[135] max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
             style={{
               left: rect.left,
               width: rect.width,
@@ -155,7 +155,7 @@ export default function Select({
                   data-active={i === active}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => choose(option)}
-                  className={`block w-full px-2.5 py-1.5 text-left text-sm transition ${
+                  className={`block w-full rounded-md px-2 py-1.5 text-left text-sm transition ${
                     i === active ? "bg-indigo-50 text-indigo-900" : "text-slate-700"
                   } ${option.value === value ? "font-semibold" : ""}`}
                 >

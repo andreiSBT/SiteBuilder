@@ -14,6 +14,7 @@ export default function Modal({
   wide?: boolean;
   children: React.ReactNode;
 }) {
+  // Clipped, or whatever reaches the edge has square corners poking out of the round ones.
   return createPortal(
     <div
       className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-900/60 p-4"
@@ -23,7 +24,7 @@ export default function Modal({
       aria-label={title}
     >
       <div
-        className={`flex max-h-[85vh] w-full flex-col rounded-xl bg-white shadow-2xl ${wide ? "max-w-2xl" : "max-w-md"}`}
+        className={`flex max-h-[85vh] w-full flex-col overflow-hidden rounded-xl bg-white shadow-2xl ${wide ? "max-w-2xl" : "max-w-md"}`}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
