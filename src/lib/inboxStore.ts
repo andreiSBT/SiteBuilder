@@ -7,6 +7,7 @@ import { VALID_INBOX } from "./site";
 const PER_SENDER_HOURLY = 5;
 /** Past this it's an attack, and the owner's inbox is no use to them anyway. */
 const PER_INBOX_DAILY = 200;
+/** For each site, so a busy one can't push another's messages out. */
 const SHOWN = 200;
 
 export type Message = {
@@ -65,6 +66,8 @@ export async function addMessage(
   return "ok";
 }
 
+const MINE = `inbox_id in (select id from inboxes where user_id = $1)`;
+
 export async function readInbox(userId: string) {
   const pool = getPool();
   const [inboxes, messages, unread] = await Promise.all([
@@ -76,19 +79,23 @@ export async function readInbox(userId: string) {
          (select p.name from projects p
           where p.user_id = i.user_id and p.site->>'inbox' = i.id
           order by p.updated_at desc limit 1), i.name) as site
-       from messages m join inboxes i on i.id = m.inbox_id
-       where i.user_id = $1 order by m.created_at desc, m.id desc limit $2`,
+       from (select *, row_number() over (partition by inbox_id order by created_at desc, id desc) as place
+             from messages where ${MINE}) m
+       join inboxes i on i.id = m.inbox_id
+       where m.place <= $2 order by m.created_at desc, m.id desc`,
       [userId, SHOWN]
     ),
     pool.query(
-      `select count(*)::int as n from messages m join inboxes i on i.id = m.inbox_id
-       where i.user_id = $1 and m.read_at is null`,
+      `select inbox_id, count(*)::int as n from messages
+       where ${MINE} and read_at is null group by inbox_id`,
       [userId]
     ),
   ]);
   return {
     inboxes: inboxes.rows.map((r) => r.id as string),
-    unread: unread.rows[0].n as number,
+    unread: unread.rows.reduce((sum, r) => sum + r.n, 0) as number,
+    /** How many are unread for each site, by inbox. */
+    unreadIn: Object.fromEntries(unread.rows.map((r) => [r.inbox_id, r.n])) as Record<string, number>,
     messages: messages.rows.map(
       (r): Message => ({
         id: String(r.id),
@@ -104,8 +111,6 @@ export async function readInbox(userId: string) {
     ),
   };
 }
-
-const MINE = `inbox_id in (select id from inboxes where user_id = $1)`;
 
 export async function markRead(userId: string, id: string, read: boolean) {
   await getPool().query(

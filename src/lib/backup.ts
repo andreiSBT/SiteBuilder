@@ -1,4 +1,4 @@
-import { listProjects, sameSite, saveProject } from "./projects";
+import { listProjects, notAnother, sameSite, saveProject } from "./projects";
 import { migrate } from "./site";
 import type { Site } from "./types";
 
@@ -26,16 +26,12 @@ export function restoreBackup(backup: Backup): { added: number; already: number;
   for (const entry of [...backup.sites].reverse()) {
     if (!entry || typeof entry !== "object" || !entry.site) continue;
     const site = migrate(entry.site);
-    const here = listProjects();
-    if (here.some((p) => sameSite(p.site, site))) {
+    if (listProjects().some((p) => sameSite(p.site, site))) {
       result.already++;
       continue;
     }
-    // Two sites that both think a live page is theirs would overwrite each other.
-    const live = site.published?.live?.id;
-    if (live && here.some((p) => p.site.published?.live?.id === live)) site.published = undefined;
     const name = typeof entry.name === "string" ? entry.name : site.title;
-    if (saveProject(site, name)) result.added++;
+    if (saveProject(notAnother(site), name)) result.added++;
     else result.failed++;
   }
   return result;

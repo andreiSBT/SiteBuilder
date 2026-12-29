@@ -83,11 +83,40 @@ export function deleteProject(id: string): void {
 }
 
 /**
- * A copy starts out unpublished. Otherwise both would think the same live page
- * was theirs, and editing either would overwrite it.
+ * A copy starts out unpublished, with a contact form of its own. Otherwise both
+ * would think the same live page was theirs, and editing either would overwrite
+ * it; and messages for one would turn up under the other.
  */
 export function copyOf(site: Site): Site {
-  return { ...structuredClone(site), title: `${site.title} copy`, published: undefined };
+  return { ...structuredClone(site), title: `${site.title} copy`, published: undefined, inbox: undefined };
+}
+
+/** Whose link or messages they are when two sites claim them. Lowest wins. */
+const claim = (site: Site) =>
+  (site.published?.live ? 0 : 2) + (/ (copy|\(from this browser\))$/.test(site.title) ? 1 : 0);
+
+/**
+ * Is this site sending its messages to an inbox that's really another one's?
+ * Copies used to keep the original's, so there are pairs like that about.
+ */
+export function borrowsInbox(site: Site, id: string | null, projects: SavedProject[]): boolean {
+  if (!site.inbox) return false;
+  return projects.some((p) => {
+    if (p.id === id || p.site.inbox !== site.inbox) return false;
+    const difference = claim(p.site) - claim(site);
+    return difference < 0 || (difference === 0 && p.id < (id ?? "~"));
+  });
+}
+
+/** A site opened from a file, without the link or inbox of one that's here already. */
+export function notAnother(site: Site): Site {
+  const here = listProjects();
+  const live = site.published?.live?.id;
+  return {
+    ...site,
+    published: live && here.some((p) => p.site.published?.live?.id === live) ? undefined : site.published,
+    inbox: here.some((p) => p.site.inbox === site.inbox) ? undefined : site.inbox,
+  };
 }
 
 export function duplicateProject(id: string): string | null {

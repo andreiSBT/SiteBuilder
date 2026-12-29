@@ -23,13 +23,18 @@ export function recallKey(id: string): string | null {
   }
 }
 
+/** Set once an account has been told this page is theirs. */
+export const ownedStore = (id: string) => `sitebuilder:owned:${id}`;
+
 export type LiveSite = { id: string; editKey: string; url: string };
 
-export async function createLiveSite(html: string, title: string): Promise<LiveSite> {
+/** Put a site online, back at the link it had if it's had one. */
+export async function createLiveSite(html: string, title: string, before?: string): Promise<LiveSite> {
+  const editKey = before ? recallKey(before) : null;
   const response = await fetch("/api/site", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ html, title }),
+    body: JSON.stringify({ html, title, ...(editKey && { id: before, editKey }) }),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data?.error ?? "Couldn't put it online.");
@@ -49,7 +54,7 @@ export async function updateLiveSite(id: string, html: string): Promise<boolean>
   return response.ok;
 }
 
-/** Take a page down. Throws words to show. */
+/** Take a page down. Throws words to show. The key stays, for putting it back. */
 export async function removeLiveSite(id: string): Promise<void> {
   const response = await fetch("/api/site", {
     method: "DELETE",
@@ -60,5 +65,6 @@ export async function removeLiveSite(id: string): Promise<void> {
     const data = await response.json().catch(() => null);
     throw new Error(data?.error ?? "Couldn't take it down.");
   }
-  localStorage.removeItem(keyStore(id));
+  // The account let go of it as well, so it has to be told again next time.
+  localStorage.removeItem(ownedStore(id));
 }

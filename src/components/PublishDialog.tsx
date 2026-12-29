@@ -1,81 +1,61 @@
 "use client";
 
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import { normalizeUrl } from "@/lib/blocks";
-import { projectSlug } from "@/lib/publishShared";
-import { copyText as copy } from "@/lib/clipboard";
-import { canShareByLink, encodeSiteLink } from "@/lib/shareLink";
+import { copyText } from "@/lib/clipboard";
 import { createLiveSite, recallKey, removeLiveSite } from "@/lib/liveClient";
 import { timeAgo } from "@/lib/projects";
+import { addressOf } from "@/lib/published";
+import { projectSlug } from "@/lib/publishShared";
+import { exportHtml } from "@/lib/render";
 import { forgetToken, readToken, rememberToken } from "@/lib/tokens";
 import type { Site } from "@/lib/types";
-import { exportHtml } from "@/lib/render";
 import { useDialog } from "./Dialogs";
+import Modal from "./Modal";
 import { Tip } from "./Tooltip";
 
-type Host = "live" | "link" | "vercel" | "github";
+type Host = "vercel" | "github" | "elsewhere";
 
-type Result = {
-  url: string;
-  repoUrl?: string;
-  status?: string;
-  note?: string;
-  updated?: boolean;
+const HOSTS: Record<Host, { name: string; blurb: string }> = {
+  vercel: { name: "Vercel", blurb: "Puts it on a vercel.app address in your own free account." },
+  github: { name: "GitHub", blurb: "Puts it on GitHub Pages in your own free account, with the code beside it." },
+  elsewhere: { name: "Another address", blurb: "Already have it online somewhere? Paste the address and it's shown as this site's link." },
 };
 
-const HOSTS: Record<
-  Host,
-  {
-    name: string;
-    blurb: string;
-    lasts: string;
-    tokenUrl?: string;
-    tokenHelp?: string;
-    nameLabel?: string;
-  }
-> = {
-  live: {
-    name: "Live",
-    blurb:
-      "Puts your site on Sitebuilder itself and gives you a short address. No sign-up, and it keeps up with your edits — change something here and the page changes too.",
-    lasts: "Stays up · updates while you edit",
-  },
-  link: {
-    name: "Just a link",
-    blurb:
-      "The whole site is packed into the link itself. Press the button, send the link, done — no sign-up, nothing stored anywhere, and it never expires.",
-    lasts: "Never expires · a frozen copy, so edits won't show",
-  },
+const TOKENS = {
   vercel: {
-    name: "Vercel",
-    blurb: "Puts your site online in a few seconds, on a free vercel.app address.",
-    lasts: "Stays up · free account needed",
-    tokenUrl: "https://vercel.com/account/tokens",
-    tokenHelp: "Create a token (any name, scope “Full Account”), then paste it here.",
     nameLabel: "Project name",
+    url: "https://vercel.com/account/tokens",
+    help: "Create a token with the scope “Full Account”, then paste it here.",
   },
   github: {
-    name: "GitHub",
-    blurb:
-      "Puts your site in a repository and switches on GitHub Pages, so the code and the site both live there.",
-    lasts: "Stays up · free account needed",
-    tokenUrl: "https://github.com/settings/tokens/new?scopes=repo&description=Sitebuilder",
-    tokenHelp: "Create a classic token with the “repo” box ticked, then paste it here.",
     nameLabel: "Repository name",
+    url: "https://github.com/settings/tokens/new?scopes=repo&description=Sitebuilder",
+    help: "Create a classic token with the “repo” box ticked, then paste it here.",
   },
 };
 
-/**
- * Cloudflare Drop only. Netlify Drop also takes anonymous uploads, but their own
- * support says the no-account path fails often enough that they recommend
- * signing up — a button that usually errors is worse than no button.
- */
+const quiet =
+  "rounded-md border border-slate-300 px-3 py-2 text-[13px] font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40";
+const strong =
+  "rounded-md bg-indigo-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40";
+const input =
+  "mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
+const plain = "text-[13px] font-medium text-slate-600 hover:text-slate-900 hover:underline disabled:opacity-40";
 
+const bare = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
+/** What happens to a page on somebody's own host: nothing, as only they can delete it. */
+const leftBehind = ({ host, record }: { host: string; record: { url: string } }) =>
+  host === "vercel" || host === "github"
+    ? `The page at ${bare(record.url)} stays up until you delete it on ${HOSTS[host].name}.`
+    : `Nothing changes at ${bare(record.url)} itself.`;
+
+/** One site, one link: this either makes it or shows it. */
 export default function PublishDialog({
   site,
   warning,
+  unsaved,
   onPublished,
   onGone,
   onClose,
@@ -83,36 +63,322 @@ export default function PublishDialog({
   site: Site;
   /** Something that won't work once it's online. */
   warning: string | null;
-  /** Remembers the address, so it isn't lost when this closes. */
+  /** Changes are waiting for Save, and so is the page. */
+  unsaved: boolean;
   onPublished: (host: string, record: { url: string; repoUrl?: string; id?: string; name?: string }) => void;
-  /** Forgets one, because it's been taken down or isn't wanted here. */
+  /** Taken down, or not wanted as this site's link any more. */
   onGone: (host: string) => void;
   onClose: () => void;
 }) {
-  const [host, setHost] = useState<Host>("live");
-  const [token, setToken] = useState("");
-  const [remember, setRemember] = useState(false);
-  const [name, setName] = useState(projectSlug(site.title));
+  const { own, live, main } = addressOf(site);
+  /** Set while choosing a link of your own. */
+  const [host, setHost] = useState<Host | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<Result | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [shareLink, setShareLink] = useState<string | null>(null);
-  const [ownAddress, setOwnAddress] = useState("");
+  const [note, setNote] = useState<string | null>(null);
   const dialog = useDialog();
-  const switchHost = (next: Host) => {
+
+  const before = site.published?.live;
+  const canChange = !!live?.id && !!recallKey(live.id);
+
+  const pick = (next: Host | null) => {
     setHost(next);
-    setShareLink(null);
-    setToken(readToken(next));
-    setRemember(!!readToken(next));
-    setResult(null);
     setError(null);
+    setNote(null);
   };
 
-  const publish = async (replace = site.published?.[host]?.name === name) => {
+  const run = async (work: () => Promise<void>, otherwise: string) => {
     setBusy(true);
     setError(null);
-    setResult(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : otherwise);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const publish = () =>
+    run(async () => {
+      const made = await createLiveSite(exportHtml(site, { embedProject: true }), site.title, before?.id);
+      onPublished("live", { url: made.url, id: made.id });
+      setNote(own ? leftBehind(own) : null);
+    }, "Couldn't put it online.");
+
+  /** This site's link is somewhere else now, so the one here has to go. */
+  const moveTo = async (where: Host, record: { url: string; repoUrl?: string; name?: string }, said: string | null) => {
+    onPublished(where, record);
+    pick(null);
+    setNote(said);
+    const id = live?.id;
+    if (!id || !canChange) return;
+    await run(async () => {
+      await removeLiveSite(id);
+      onGone("live");
+    }, "The old link couldn't be taken down.");
+  };
+
+  const takeDown = async () => {
+    const id = live?.id;
+    if (!id) return;
+    const ok = await dialog.confirm({
+      title: "Take this page down?",
+      message: "The link stops working for everyone. Publish again and the same link comes back.",
+      confirmLabel: "Take it down",
+      danger: true,
+    });
+    if (!ok) return;
+    await run(async () => {
+      await removeLiveSite(id);
+      onGone("live");
+    }, "Couldn't take it down.");
+  };
+
+  const problem = error && (
+    <p className="mt-4 rounded-md bg-rose-50 px-3 py-2 text-[13px] leading-relaxed text-rose-700">{error}</p>
+  );
+
+  if (host) {
+    return (
+      <Modal title="Use your own link" onClose={onClose}>
+        <div className="p-5">
+          <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
+            {(Object.keys(HOSTS) as Host[]).map((key) => (
+              <button
+                key={key}
+                onClick={() => pick(key)}
+                aria-pressed={host === key}
+                disabled={busy}
+                className={`flex-1 rounded-md py-1.5 text-xs font-semibold transition ${
+                  host === key ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                {HOSTS[key].name}
+              </button>
+            ))}
+          </div>
+          <p className="mt-4 text-[13px] leading-relaxed text-slate-600">{HOSTS[host].blurb}</p>
+          {/* Said before they press it: people may already have the old one. */}
+          {live && canChange ? (
+            <p className="mt-2 text-[13px] leading-relaxed text-slate-600">
+              A site has one link, so this replaces{" "}
+              <span className="break-all text-slate-900">{bare(live.url)}</span>, which stops working.
+            </p>
+          ) : (
+            own &&
+            own.host !== host && (
+              <p className="mt-2 text-[13px] leading-relaxed text-slate-600">
+                A site has one link, so this replaces the one it has. {leftBehind(own)}
+              </p>
+            )
+          )}
+          {host === "elsewhere" ? (
+            <Elsewhere
+              onBack={() => pick(null)}
+              onDone={(url) => moveTo("elsewhere", { url }, null)}
+            />
+          ) : (
+            <OwnHost
+              // Each host has a name and a token of its own.
+              key={host}
+              host={host}
+              site={site}
+              onBack={() => pick(null)}
+              onDone={(record, said) => moveTo(host, record, said)}
+            />
+          )}
+        </div>
+      </Modal>
+    );
+  }
+
+  if (!main) {
+    return (
+      <Modal title="Publish" onClose={onClose}>
+        <div className="p-5">
+          {warning && <Warning>{warning}</Warning>}
+          <p className="text-sm leading-relaxed text-slate-600">
+            {before?.id && recallKey(before.id) ? (
+              <>
+                It goes back to the link it had,{" "}
+                <span className="break-all text-slate-900">{bare(before.url)}</span>
+              </>
+            ) : (
+              "Your site gets a link of its own. The link never changes, and the page keeps up with your edits."
+            )}
+          </p>
+          {problem}
+          <div className="mt-5 flex items-center justify-between gap-3">
+            <button onClick={() => pick("vercel")} disabled={busy} className={plain}>
+              Use your own link
+            </button>
+            <button onClick={publish} disabled={busy} className={strong}>
+              {busy ? "Publishing…" : "Publish"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+
+  const updatable = own?.host === "vercel" || own?.host === "github" ? own.host : null;
+  return (
+    <Modal title="Published" onClose={onClose}>
+      <div className="p-5">
+        {warning && <Warning>{warning}</Warning>}
+        <LinkRow url={main.url} />
+        <p className="mt-3 text-[13px] leading-relaxed text-slate-600">
+          {updatable
+            ? `On ${HOSTS[updatable].name}, sent ${timeAgo(main.at)}. Update it to send what you've changed since.`
+            : own
+              ? "This is an address of yours, so you update the page there yourself."
+              : !canChange
+                ? "It was published from another browser, so it can't be changed from here. Signing in to the account it was made with brings it back."
+                : unsaved
+                  ? "You have changes that aren't saved. The page gets them when you press Save."
+                  : "The page keeps up with your edits by itself."}
+          {main.repoUrl && (
+            <>
+              {" "}
+              <a href={main.repoUrl} target="_blank" rel="noopener noreferrer" className="text-indigo-700 hover:underline">
+                See the code
+              </a>
+            </>
+          )}
+        </p>
+        {note && <p className="mt-2 text-[13px] leading-relaxed text-slate-600">{note}</p>}
+        {own && live && (
+          <p className="mt-2 text-[13px] leading-relaxed text-slate-600">
+            An older link still works: <span className="break-all text-slate-900">{bare(live.url)}</span>
+          </p>
+        )}
+        {problem}
+        <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-slate-100 pt-4">
+          <button onClick={() => pick(updatable ?? "vercel")} disabled={busy} className={plain}>
+            {own ? "Change link" : "Use your own link"}
+          </button>
+          {own && (
+            <button onClick={publish} disabled={busy} className={plain}>
+              Use a Sitebuilder link
+            </button>
+          )}
+          {own && (
+            <Tip label="Only stops showing it here. The page itself stays up.">
+              <button onClick={() => onGone(own.host)} disabled={busy} className={plain}>
+                Forget it
+              </button>
+            </Tip>
+          )}
+          {live && canChange && (
+            <button
+              onClick={takeDown}
+              disabled={busy}
+              className="text-[13px] font-medium text-rose-600 hover:underline disabled:opacity-40"
+            >
+              {own ? "Take the older one down" : "Take down"}
+            </button>
+          )}
+          {live && !own && !canChange && (
+            <button onClick={publish} disabled={busy} className={plain}>
+              Publish it as my own
+            </button>
+          )}
+          {updatable && (
+            <button onClick={() => pick(updatable)} className={`${strong} ml-auto`}>
+              Update
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function Warning({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] leading-relaxed text-amber-900">
+      {children}
+    </p>
+  );
+}
+
+function LinkRow({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex items-center gap-2">
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="min-w-0 flex-1 truncate rounded-md bg-slate-50 px-3 py-2 text-sm font-medium text-indigo-700 hover:underline"
+      >
+        {bare(url)}
+      </a>
+      <button
+        onClick={async () => {
+          if (!(await copyText(url))) return;
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1600);
+        }}
+        className={quiet}
+      >
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+function Elsewhere({ onBack, onDone }: { onBack: () => void; onDone: (url: string) => void }) {
+  const [address, setAddress] = useState("");
+  const url = normalizeUrl(address);
+  const ok = url.startsWith("http");
+  return (
+    <>
+      <label className="mt-4 block text-[13px] font-medium text-slate-700">
+        Address
+        <input
+          value={address}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="www.example.com"
+          onChange={(e) => setAddress(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && ok) onDone(url);
+          }}
+          className={input}
+        />
+      </label>
+      <Buttons onBack={onBack} onGo={() => onDone(url)} disabled={!ok}>
+        Use this link
+      </Buttons>
+    </>
+  );
+}
+
+function OwnHost({
+  host,
+  site,
+  onBack,
+  onDone,
+}: {
+  host: "vercel" | "github";
+  site: Site;
+  onBack: () => void;
+  onDone: (record: { url: string; repoUrl?: string; name: string }, note: string | null) => void;
+}) {
+  const used = site.published?.[host]?.name;
+  const [name, setName] = useState(used ?? projectSlug(site.title));
+  const [token, setToken] = useState(() => readToken(host));
+  const [remember, setRemember] = useState(() => !!readToken(host));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const dialog = useDialog();
+  const { nameLabel, url, help } = TOKENS[host];
+
+  const publish = async (replace = used === name) => {
+    setBusy(true);
+    setError(null);
     try {
       const response = await fetch(`/api/publish/${host}`, {
         method: "POST",
@@ -135,447 +401,90 @@ export default function PublishDialog({
         setError(data?.error ?? "That didn't work.");
         return;
       }
-      setResult(data as Result);
-      onPublished(host, { url: data.url, repoUrl: data.repoUrl, name });
       if (remember) rememberToken(host, token);
       else forgetToken(host);
+      onDone(
+        { url: data.url, repoUrl: data.repoUrl, name },
+        data.status === "ERROR"
+          ? "The host reported a problem building it. Try updating it again."
+          : (data.note ?? null)
+      );
     } catch {
-      setError("Couldn't reach the publisher. Is the site still running?");
+      setError("Couldn't reach the publisher. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
   };
 
-  const alreadyPublished = Object.entries(site.published ?? {}).sort((a, b) => b[1].at - a[1].at);
-  const tabs: Host[] = canShareByLink()
-    ? ["live", "link", "vercel", "github"]
-    : ["live", "vercel", "github"];
-  const info = HOSTS[host];
-
-  /** Record an address the app had no way of learning on its own. */
-  const rememberOwnAddress = () => {
-    const url = normalizeUrl(ownAddress);
-    if (!url.startsWith("http")) return;
-    onPublished("elsewhere", { url });
-    setOwnAddress("");
-  };
-
-  const copyText = async (text: string) => {
-    if (await copy(text)) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
-  /** Put the site on this app's own storage, at an address that stays put. */
-  const publishLive = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const live = await createLiveSite(exportHtml(site, { embedProject: true }), site.title);
-      setResult({ url: live.url });
-      onPublished("live", { url: live.url, id: live.id });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't put it online.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  /** Up already, and this browser can change it. A second one would be stray. */
-  const liveId = site.published?.live?.id;
-  const isLive = !!liveId && !!recallKey(liveId);
-
-  const takeDown = async () => {
-    if (!liveId) return;
-    const ok = await dialog.confirm({
-      title: "Take this page down?",
-      message:
-        "The link stops working for everyone. You can put the site online again, but at a new address.",
-      confirmLabel: "Take it down",
-      danger: true,
-    });
-    if (!ok) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await removeLiveSite(liveId);
-      setResult(null);
-      onGone("live");
-    } catch (e) {
-      setHost("live");
-      setResult(null);
-      setError(e instanceof Error ? e.message : "Couldn't take it down.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  /** Pack the whole site into a link. Nothing is uploaded. */
-  const makeLink = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const link = await encodeSiteLink(exportHtml(site), window.location.origin);
-      setShareLink(link);
-      await copyText(link);
-    } catch {
-      setError("Couldn't make the link on this browser.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/60 p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="publish-title"
-    >
-      <div
-        className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 id="publish-title" className="text-base font-semibold text-slate-900">
-          Put your site on the internet
-        </h2>
-
-        {warning && (
-          <p className="mt-2.5 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
-            {warning}
-          </p>
-        )}
-
-        <div className="mt-3 flex gap-1 rounded-lg bg-slate-100 p-1">
-          {tabs.map((key) => (
-            <button
-              key={key}
-              onClick={() => switchHost(key)}
-              className={`flex-1 rounded-md py-1.5 text-xs font-semibold transition ${
-                host === key ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
-              }`}
-            >
-              {HOSTS[key].name}
-            </button>
-          ))}
-        </div>
-
-        {alreadyPublished.length > 0 && (
-          <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-2.5">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              Your site is online at
-            </h3>
-            <div className="mt-1.5 flex flex-col gap-1.5">
-              {alreadyPublished.map(([where, record]) => (
-                <div key={where} className="flex items-center gap-2">
-                  <a
-                    href={record.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-w-0 flex-1 truncate font-mono text-[11px] text-indigo-700 hover:underline"
-                    title={record.url}
-                  >
-                    {record.url.replace(/^https?:\/\//, "")}
-                  </a>
-                  <span className="shrink-0 text-[10px] text-slate-400">
-                    {HOSTS[where as Host]?.name ?? "Saved"} · {timeAgo(record.at)}
-                  </span>
-                  <button
-                    onClick={() => copyText(record.url)}
-                    className="shrink-0 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
-                  >
-                    Copy
-                  </button>
-                  {where === "live" && isLive ? (
-                    <button
-                      onClick={takeDown}
-                      disabled={busy}
-                      className="shrink-0 rounded border border-rose-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-40"
-                    >
-                      Take down
-                    </button>
-                  ) : (
-                    <Tip label="Only takes it off this list. The page itself stays up.">
-                      <button
-                        onClick={() => onGone(where)}
-                        className="shrink-0 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        Forget
-                      </button>
-                    </Tip>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="mt-3 rounded-md border border-dashed border-slate-300 p-2.5">
-          <label className="block text-[11px] font-medium text-slate-600">
-            Already put it online somewhere?
-          </label>
-          <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
-            Paste the address — the drop page&apos;s, or anywhere else it lives — and
-            it&apos;ll be remembered in the corner.
-          </p>
-          <div className="mt-1.5 flex gap-1.5">
-            <input
-              value={ownAddress}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="example.pages.dev"
-              onChange={(e) => setOwnAddress(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") rememberOwnAddress();
-              }}
-              className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1 font-mono text-[11px] outline-none focus:border-indigo-500"
-            />
-            <button
-              onClick={rememberOwnAddress}
-              disabled={!normalizeUrl(ownAddress).startsWith("http")}
-              className="shrink-0 rounded-md border border-slate-300 px-2 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
-            >
-              Remember
-            </button>
-          </div>
-        </div>
-
-        <p className="mt-3 text-xs leading-relaxed text-slate-600">{info.blurb}</p>
-        <p className="mt-1 text-[11px] text-slate-400">{info.lasts}</p>
-
-        {host === "live" ? (
-          result ? (
-            <Success result={result} copied={copied} onCopy={() => copyText(result.url)} />
-          ) : (
-            <div className="mt-4">
-              <p className="text-xs leading-relaxed text-slate-600">
-                {isLive
-                  ? "It's online already, and changes a moment after you do. There's nothing to press."
-                  : "One button. Your page gets a short address on this site, and stays at that same address — so a link you've already sent keeps working, and shows your latest version."}
-              </p>
-              {error && (
-                <p className="mt-3 rounded-md bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-700">
-                  {error}
-                </p>
-              )}
-              <div className="mt-4 flex justify-end gap-2">
-                <button
-                  onClick={onClose}
-                  className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-                >
-                  {isLive ? "Close" : "Cancel"}
-                </button>
-                {!isLive && (
-                  <button
-                    onClick={publishLive}
-                    disabled={busy}
-                    className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
-                  >
-                    {busy ? "Putting it online…" : "Put it online"}
-                  </button>
-                )}
-              </div>
-            </div>
-          )
-        ) : host === "link" ? (
-          <div className="mt-4">
-            {shareLink ? (
-              <>
-                <p className="text-sm font-semibold text-emerald-700">
-                  {copied ? "Copied — paste it anywhere" : "Here's your link"}
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  {shareLink.length.toLocaleString()} characters. Select it all when you
-                  copy — half a link opens nothing.
-                </p>
-                <textarea
-                  readOnly
-                  value={shareLink}
-                  onFocus={(e) => e.currentTarget.select()}
-                  className="mt-2 h-24 w-full resize-none rounded-md bg-slate-50 px-3 py-2 font-mono text-[10px] leading-relaxed text-slate-600 outline-none"
-                />
-                <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                  {window.location.hostname === "localhost"
-                    ? "This link starts with localhost, so it only opens on this computer. Put Sitebuilder online once and the links work for everyone."
-                    : "Anyone with this link can open your site. It works forever, because the site travels inside it."}
-                </p>
-              </>
-            ) : (
-              <p className="text-xs leading-relaxed text-slate-600">
-                Nothing gets uploaded. Your site is squeezed down and written into the link,
-                so there&apos;s nothing to sign up for and nothing to expire. The only catch
-                is that the link is long — fine to paste into a message, too long to read out
-                loud.
-              </p>
-            )}
-
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                onClick={onClose}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Close
-              </button>
-              <button
-                onClick={() => (shareLink ? copyText(shareLink) : makeLink())}
-                disabled={busy}
-                className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
-              >
-                {busy ? "Packing…" : shareLink ? "Copy it" : "Make the link"}
-              </button>
-            </div>
-
-            {error && (
-              <p className="mt-3 rounded-md bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-700">
-                {error}
-              </p>
-            )}
-          </div>
-        ) : result ? (
-          <Success result={result} copied={copied} onCopy={() => copyText(result.url)} />
-        ) : (
-          <>
-            <label className="mt-4 block text-xs font-medium text-slate-600">
-              {info.nameLabel}
-            </label>
-            <input
-              value={name}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(e) => setName(projectSlug(e.target.value))}
-              className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-            />
-
-            <div className="mt-3 flex items-baseline justify-between gap-2">
-              <label className="text-xs font-medium text-slate-600">
-                {info.name} token
-              </label>
-              <a
-                href={info.tokenUrl ?? "#"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11px] font-medium text-indigo-600 hover:underline"
-              >
-                Get one →
-              </a>
-            </div>
-            <input
-              type="password"
-              value={token}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Paste it here"
-              onChange={(e) => setToken(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-            />
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{info.tokenHelp}</p>
-
-            <label className="mt-2.5 flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-slate-600">
-              <input
-                type="checkbox"
-                autoComplete="off"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
-                className="mt-0.5 accent-indigo-600"
-              />
-              <span>
-                Remember this token in this browser.
-                <span className="text-slate-400">
-                  {" "}
-                  Only do this on a computer that&apos;s yours — a token is like a password.
-                </span>
-              </span>
-            </label>
-
-            {error && (
-              <p className="mt-3 rounded-md bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-700">
-                {error}
-              </p>
-            )}
-
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                onClick={onClose}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => publish()}
-                disabled={busy || !token.trim() || !name}
-                className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
-              >
-                {busy ? "Publishing…" : `Publish to ${info.name}`}
-              </button>
-            </div>
-          </>
-        )}
+  return (
+    <>
+      <label className="mt-4 block text-[13px] font-medium text-slate-700">
+        {nameLabel}
+        <input
+          value={name}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setName(projectSlug(e.target.value))}
+          className={input}
+        />
+      </label>
+      <div className="mt-4 flex items-baseline justify-between gap-2 text-[13px] font-medium">
+        <label htmlFor="publish-token" className="text-slate-700">
+          {HOSTS[host].name} token
+        </label>
+        <a href={url} target="_blank" rel="noopener noreferrer" className="text-indigo-700 hover:underline">
+          Get one
+        </a>
       </div>
-    </div>,
-    document.body
+      <input
+        id="publish-token"
+        type="password"
+        value={token}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => setToken(e.target.value)}
+        className={input}
+      />
+      <p className="mt-1.5 text-xs leading-relaxed text-slate-500">{help}</p>
+      <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-slate-600">
+        <input
+          type="checkbox"
+          autoComplete="off"
+          checked={remember}
+          onChange={(e) => setRemember(e.target.checked)}
+          className="mt-0.5 accent-indigo-600"
+        />
+        Remember it in this browser. It works like a password, so only on a computer that&apos;s yours.
+      </label>
+      {error && (
+        <p className="mt-4 rounded-md bg-rose-50 px-3 py-2 text-[13px] leading-relaxed text-rose-700">{error}</p>
+      )}
+      <Buttons onBack={onBack} onGo={() => publish()} disabled={busy || !token.trim() || !name}>
+        {busy ? "Publishing…" : used ? "Update" : "Publish"}
+      </Buttons>
+    </>
   );
 }
 
-function Success({
-  result,
-  copied,
-  onCopy,
+function Buttons({
+  onBack,
+  onGo,
+  disabled,
+  children,
 }: {
-  result: Result;
-  copied: boolean;
-  onCopy: () => void;
+  onBack: () => void;
+  onGo: () => void;
+  disabled: boolean;
+  children: React.ReactNode;
 }) {
   return (
-    <div className="mt-4">
-      <p className="text-sm font-semibold text-emerald-700">
-        {result.updated ? "Updated — it's live" : "It's live"}
-      </p>
-      <a
-        href={result.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mt-2 block break-all rounded-md bg-slate-50 px-3 py-2 font-mono text-xs text-indigo-700 hover:underline"
-      >
-        {result.url}
-      </a>
-
-      {result.note && (
-        <p className="mt-2 text-[11px] leading-relaxed text-slate-500">{result.note}</p>
-      )}
-      {result.status === "ERROR" && (
-        <p className="mt-2 text-[11px] leading-relaxed text-rose-600">
-          The host reported a problem building it. Try publishing again.
-        </p>
-      )}
-
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
-        {result.repoUrl && (
-          <a
-            href={result.repoUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-          >
-            See the code
-          </a>
-        )}
-        <button
-          onClick={onCopy}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-        >
-          {copied ? "Copied ✓" : "Copy link"}
-        </button>
-        <a
-          href={result.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
-        >
-          Open it
-        </a>
-      </div>
+    <div className="mt-5 flex items-center justify-between gap-3">
+      <button onClick={onBack} className={plain}>
+        Back
+      </button>
+      <button onClick={onGo} disabled={disabled} className={strong}>
+        {children}
+      </button>
     </div>
   );
 }

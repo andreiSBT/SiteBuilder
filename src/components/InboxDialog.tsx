@@ -9,20 +9,62 @@ import Modal from "./Modal";
 const action =
   "rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium transition hover:bg-slate-100";
 
-/** Everything sent through this person's contact forms, newest first. */
+/**
+ * What's been sent through one site's contact form, newest first. Opened from the
+ * home page there's no one site, so it asks which: they're never mixed together.
+ */
 export default function InboxDialog({
-  messages,
+  messages: all,
+  unreadIn,
+  site,
   onRead,
   onRemove,
   onClose,
 }: {
   messages: Message[];
+  unreadIn: Record<string, number>;
+  /** The one that's open, unless this is the home page. */
+  site: { title: string; inbox?: string } | null;
   onRead: (id: string, read: boolean) => Promise<boolean>;
   onRemove: (id: string) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const dialog = useDialog();
+
+  // Newest message first, so the sites come in that order too.
+  const sites = [...new Map(all.map((m) => [m.inbox, m.site]))];
+  const inbox = site ? site.inbox : (picked ?? (sites.length === 1 ? sites[0][0] : undefined));
+  const name = site ? site.title : sites.find(([id]) => id === inbox)?.[1];
+  const messages = all.filter((m) => m.inbox === inbox);
+
+  if (!site && !name && sites.length > 0) {
+    return (
+      <Modal title="Messages" wide onClose={onClose}>
+        <ul className="divide-y divide-slate-100">
+          {sites.map(([id, title]) => (
+            <li key={id}>
+              <button
+                onClick={() => setPicked(id)}
+                className="flex w-full items-center gap-3 px-5 py-3.5 text-left transition hover:bg-slate-50"
+              >
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">{title}</span>
+                {unreadIn[id] > 0 && (
+                  <span className="shrink-0 rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    {unreadIn[id]} new
+                  </span>
+                )}
+                <span className="shrink-0 text-xs text-slate-500">
+                  {timeAgo(all.find((m) => m.inbox === id)!.at)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Modal>
+    );
+  }
 
   const remove = async (message: Message) => {
     const ok = await dialog.confirm({
@@ -36,11 +78,23 @@ export default function InboxDialog({
   };
 
   return (
-    <Modal title="Messages" wide onClose={onClose}>
+    <Modal title={name ? `Messages for ${name}` : "Messages"} wide onClose={onClose}>
+      {!site && sites.length > 1 && (
+        <button
+          onClick={() => {
+            setPicked(null);
+            setOpenId(null);
+          }}
+          className="w-full border-b border-slate-100 px-5 py-2.5 text-left text-xs font-medium text-indigo-700 hover:underline"
+        >
+          All sites
+        </button>
+      )}
       {messages.length === 0 && (
         <p className="px-6 py-14 text-center text-sm leading-relaxed text-slate-500">
-          Nothing yet. When somebody fills in a contact form on one of your sites, it turns up
-          here.
+          {site
+            ? "Nothing yet. When somebody fills in this site's contact form, it turns up here."
+            : "Nothing yet. When somebody fills in a contact form on one of your sites, it turns up here."}
         </p>
       )}
       <ul className="divide-y divide-slate-100">
@@ -70,7 +124,6 @@ export default function InboxDialog({
                   )}
                 </span>
                 <span className="shrink-0 text-right text-[11px] text-slate-400">
-                  <span className="block max-w-40 truncate">{message.site}</span>
                   {timeAgo(message.at)}
                 </span>
               </button>

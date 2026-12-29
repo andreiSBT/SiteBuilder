@@ -34,7 +34,10 @@ async function store(id: string, html: string) {
   });
 }
 
-/** Put a site online for the first time. */
+/**
+ * Put a site online: for the first time, or back at a link it had before. Only
+ * this brings back one that was taken down; an update to it is refused.
+ */
 export async function POST(request: Request) {
   const body = await readBody(request);
   if (!body) return jsonError("That request didn't make sense.");
@@ -42,7 +45,11 @@ export async function POST(request: Request) {
   const html = checkHtml(body.html);
   if (!html) return jsonError("There's nothing to publish, or it's too big.");
 
-  const id = newSiteId(typeof body.title === "string" ? body.title : "site");
+  if (body.id !== undefined) {
+    const refused = refuse(body);
+    if (refused) return refused;
+  }
+  const id = body.id ?? newSiteId(typeof body.title === "string" ? body.title : "site");
   try {
     await store(id, html);
   } catch {

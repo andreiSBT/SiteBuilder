@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Message } from "@/lib/inboxStore";
 
 const EVERY = 60_000;
+const NONE: Record<string, number> = {};
 
 /** Messages from contact forms, for whoever is signed in. */
 export function useInbox(userId: string | null) {
@@ -12,6 +13,7 @@ export function useInbox(userId: string | null) {
     inboxes: string[];
     messages: Message[];
     unread: number;
+    unreadIn: Record<string, number>;
   } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -44,8 +46,11 @@ export function useInbox(userId: string | null) {
     setData((d) => {
       if (!d) return d;
       const messages = next(d.messages);
-      const unread = (list: Message[]) => list.filter((m) => !m.read).length;
-      return { ...d, messages, unread: d.unread + unread(messages) - unread(d.messages) };
+      const unread = { ...d.unreadIn };
+      for (const m of d.messages) if (!m.read) unread[m.inbox]--;
+      for (const m of messages) if (!m.read) unread[m.inbox] = (unread[m.inbox] ?? 0) + 1;
+      const total = Object.values(unread).reduce((sum, n) => sum + n, 0);
+      return { ...d, messages, unreadIn: unread, unread: total };
     });
     const ok = await request().then((r) => r.ok, () => false);
     await refresh();
@@ -95,6 +100,7 @@ export function useInbox(userId: string | null) {
     inboxes: mine?.inboxes ?? null,
     messages: mine?.messages ?? [],
     unread: mine?.unread ?? 0,
+    unreadIn: mine?.unreadIn ?? NONE,
     setRead,
     remove,
     create,

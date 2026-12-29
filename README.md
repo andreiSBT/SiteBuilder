@@ -570,23 +570,28 @@ want it in the real export too.
 
 ## Putting a site online
 
-**Publish** in the toolbar puts the finished site on the internet. Four choices, easiest
-first:
+**A site has one link.** *Publish* in the toolbar makes it, and from then on the button says
+*Published* and shows it. There are two kinds, and a site has one or the other:
 
-- **Live** — one button, no sign-up. The page goes on Sitebuilder itself at a short address
-  like `/site/my-portfolio-348511`, and **keeps up with your edits**: change something and
-  the page changes too, at the same address, so a link you already sent stays right.
-- **Just a link** — the site compressed into the link itself. Nothing stored anywhere, never
-  expires, but it's a *frozen copy*: edits made afterwards don't show in a link already sent.
-- **Vercel** / **GitHub** — onto your own account, with a token. GitHub also keeps the code.
+- **A Sitebuilder link** — one button, no sign-up. The page goes on Sitebuilder itself at a short
+  address like `/site/my-portfolio-348511`, and **keeps up with your edits**: change something
+  and the page changes too, so a link you already sent stays right.
+- **Your own link** — on your own Vercel or GitHub account, with a token, or any address you paste
+  in. GitHub also keeps the code.
 
-Cloudflare Drop used to be here as the no-account option. **Live** is that, but permanent
-and self-updating, so Drop was only ever the worse choice and it's gone.
+Choosing the other kind replaces the link, and the box says so before you do. The Sitebuilder page
+is taken down by itself. A page on your own account can only be deleted there, so it says that
+instead. `src/lib/published.ts` holds the rule. Sites from before it can have several links on
+record: the newest of their own is shown, and an older Sitebuilder one is offered up to take down.
+
+There used to be a third kind, with the whole site packed into the link itself. It was a frozen
+copy that looked like a second address. None are made now, but the ones already sent still open.
 
 ### How Live works
 
 ```
 POST /api/site   → stores the page, returns { id, editKey, url }
+                   (with an id and its key: puts that one back up)
 PUT  /api/site   → replaces it, if you have the key
 GET  /site/<id>  → serves it
 ```
@@ -654,13 +659,14 @@ can still open it.
 
 ### Taking it down
 
-**Publish** has a *Take down* button beside a Live address. The page is deleted, and stays
-deleted: another browser with the site still open can't bring it back with its next edit,
-because an update to a page that isn't there is refused. Putting it online again gets a new
-address. Addresses on other hosts get *Forget*, which only takes them off the list.
+*Take down* is in the Published box. The page is deleted, and stays deleted: another browser with
+the site still open can't bring it back with its next edit, because an update to a page that isn't
+there is refused. Pressing Publish again is different, and puts it back **at the same link**. The
+site remembers it was there (`down` on the record) and the browser keeps the key.
 
 A copy of a site starts out unpublished. Both copies used to think the live page was theirs,
-and whichever was edited last won.
+and whichever was edited last won. Opening a downloaded file of a site you still have is a copy
+too (`notAnother()`).
 
 ### Publishing over something else
 
@@ -669,26 +675,10 @@ repository or project called that, and this site didn't put it there, you're ask
 
 ### The address is remembered
 
-Publishing used to show the link once, and closing the dialog lost it. A site now keeps
-the addresses it's been published to (`site.published`), so **Publish** always opens with
-"Your site is online at…" — newest first, with when it was published and a Copy button
-next to each.
-
-The **bottom corner of the right-hand panel** always says where the site stands: "Not on a
-host yet", with *Copy share link* and *Put it online* buttons before you publish, and a green dot with the
-address and a Copy button after. Never a blank space you have to guess about. The panel
-scrolls under it; the corner stays put.
-
-Publishing with a token records the address by itself. The other routes can't: the drop
-page hands *you* the URL, not the app, and a site published before any of this existed
-left no record. So the dialog has a **"Already put it online somewhere?"** box — paste the
-address, press Remember, and the corner shows it from then on. A bare host like
-`example.pages.dev` is fine; it goes through the same `normalizeUrl()` as any link.
-
-The share link is never recorded, for two reasons: it *contains* the site, so storing it
-inside that site would make the next link bigger and the one after bigger again — and a
-saved one would be **wrong the moment you edit anything**. So the corner has a **Copy share
-link** button that builds one fresh each time, which is always right by construction.
+Publishing used to show the link once, and closing the dialog lost it. Now the site keeps it
+(`site.published`), and the **bottom corner of the right-hand panel** always says where it stands:
+"Not published", or a green dot with the address and a Copy button. The panel scrolls under it;
+the corner stays put.
 
 It travels inside the project, so it survives a reload, and comes back when you reopen the
 downloaded `.html`. Visitors never see it: it lives in the embedded project block, not the
@@ -801,6 +791,9 @@ POST /api/inbox/<id>   → a visitor's message, from any website
 GET  /api/messages     → what's been sent, for whoever is signed in
 ```
 
+- **Every site has its own inbox.** *Messages* in the editor shows that site's and nothing else;
+  on the home page you pick the site first. A copy gets a new inbox. Copies used to keep the
+  original's, so one that still does is given its own when it's opened (`borrowsInbox()`).
 - **It works wherever the page is**: downloaded, on GitHub, anywhere. The inbox id is in the
   page for all to see, but it only lets you put a message in, never read one.
 - **It isn't a real form submission.** Published pages are sandboxed, and a sandboxed page may

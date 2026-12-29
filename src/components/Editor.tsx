@@ -6,17 +6,19 @@ import { exportHtml, previewHtml } from "@/lib/render";
 import { pageTouched } from "@/lib/history";
 import { uploadImage } from "@/lib/uploadImage";
 import { copyText } from "@/lib/clipboard";
-import { canShareByLink, encodeSiteLink } from "@/lib/shareLink";
 import { recallKey, updateLiveSite } from "@/lib/liveClient";
+import { addressOf, noLongerAt, publishedTo } from "@/lib/published";
 import { richToText, sanitizeRich } from "@/lib/sanitize";
 import { aboveFooter, emptySite, migrate, newId, newPage, projectFromHtml, uniqueSlug } from "@/lib/site";
 import type { Block, BlockType, Field, Page, Site } from "@/lib/types";
 import {
+  borrowsInbox,
   copyOf,
   deleteProject,
   getProject,
   duplicateProject,
   listProjects,
+  notAnother,
   sameSite,
   saveProject,
   type SavedProject,
@@ -133,7 +135,6 @@ export default function Editor() {
   };
   const [externalHref, setExternalHref] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
-  const [shareCopied, setShareCopied] = useState(false);
   const [liveStatus, setLiveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   // What the last check found, and which address it was for — so "checking" can
   // be worked out rather than set, and a stale answer can't be shown for a new
@@ -141,8 +142,7 @@ export default function Editor() {
   const [checked, setChecked] = useState<{ url: string; online: boolean } | null>(null);
   const [liveVersion, setLiveVersion] = useState(0);
 
-  // The most recent place this site was published, shown in the corner.
-  const liveAddress = Object.values(site.published ?? {}).sort((a, b) => b.at - a.at)[0] ?? null;
+  const { live, main: liveAddress } = addressOf(site);
   const [saved, setSaved] = useState<SavedProject[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
@@ -272,7 +272,7 @@ export default function Editor() {
         // Changed here and somewhere else. What's on screen is this browser's
         // version, so follow it to where it went.
         const moved = getProject(change.to)?.site;
-        if (moved) openSite(changed ? { ...site, title: moved.title, published: undefined } : moved);
+        if (moved) openSite(changed ? { ...site, title: moved.title, published: undefined, inbox: undefined } : moved);
         setProjectId(change.to);
         localStorage.setItem(CURRENT_KEY, change.to);
       } else if (change.what === "removed") {
@@ -287,7 +287,7 @@ export default function Editor() {
         if (!changed) return openSite(fresh.site);
         // Newer in the account, with changes here that were never saved. Those
         // carry on as a site of their own, so saving can't undo the other one.
-        openSite({ ...site, title: `${site.title} (from this browser)`, published: undefined });
+        openSite({ ...site, title: `${site.title} (from this browser)`, published: undefined, inbox: undefined });
         setProjectId(null);
         localStorage.removeItem(CURRENT_KEY);
       }
@@ -403,12 +403,18 @@ export default function Editor() {
 
   // Signed in with a form on the page: nothing to ask, so just connect it.
   // Waits for the inbox to load, which is also how we know there's a connection.
-  const needsInbox = hasForm && !site.inbox && !!inbox.inboxes;
+  // One that's really another site's gets its own, or both would show the same messages.
+  const borrowed =
+    !!site.inbox && !!inbox.inboxes?.includes(site.inbox) && borrowsInbox(site, projectId, saved);
+  const needsInbox = hasForm && !!inbox.inboxes && (!site.inbox || borrowed);
   useEffect(() => {
     if (!needsInbox) return;
     const timer = window.setTimeout(connectForm, 400);
     return () => window.clearTimeout(timer);
   }, [needsInbox, connectForm]);
+  /** For this site alone. */
+  const ownInbox = borrowed ? undefined : site.inbox;
+  const unreadHere = (ownInbox && inbox.unreadIn[ownInbox]) || 0;
 
   // Keep the active page pointing at something real.
   const activePage: Page = useMemo(
@@ -916,8 +922,10 @@ export default function Editor() {
         });
         return;
       }
-      const parsed = migrate(raw);
+      const opened = migrate(raw);
       if (!(await keepCurrent())) return;
+      // After that, as it may have just been saved.
+      const parsed = notAnother(opened);
       leaveUnsaved(null);
       openSite(parsed);
       // Or nothing after this would be autosaved until the next reload.
@@ -1079,7 +1087,7 @@ export default function Editor() {
       title: `Delete "${project.name}"?`,
       message:
         (project.synced ? "It goes from your account too, on every computer. " : "") +
-        (project.site.published?.live?.id
+        (addressOf(project.site).live
           ? "The page you put online stays up: to take it down, open the site and press Publish first. "
           : "") +
         "This can't be undone.",
@@ -1329,7 +1337,7 @@ export default function Editor() {
    * sentence is one upload instead of forty. With auto-save off it waits for
    * Save: changes held back from your own list shouldn't be out in public.
    */
-  const liveId = site.published?.live?.id;
+  const liveId = live?.id;
   useEffect(() => {
     if (!loaded || !liveId || !recallKey(liveId)) return;
     if (!prefs.autosave && (!projectId || changed)) return;
@@ -1344,24 +1352,6 @@ export default function Editor() {
     }, 2500);
     return () => window.clearTimeout(timer);
   }, [site, liveId, loaded, prefs.autosave, projectId, changed]);
-
-  /**
-   * Build a share link and copy it, right now.
-   *
-   * Never stored: the link carries the site inside it, so a saved one would be
-   * wrong the moment anything is edited. Made fresh each time instead.
-   */
-  const copyShareLink = async () => {
-    const link = await encodeSiteLink(
-      exportHtml(site),
-      window.location.origin
-    );
-    if (await copyText(link)) {
-      setShareCopied(true);
-      window.setTimeout(() => setShareCopied(false), 1800);
-    }
-  };
-
 
   const goToPage = useCallback(
     (slug: string) => {
@@ -1469,6 +1459,8 @@ export default function Editor() {
         {showInbox && user && (
           <InboxDialog
             messages={inbox.messages}
+            unreadIn={inbox.unreadIn}
+            site={showStart ? null : { title: site.title, inbox: ownInbox }}
             onRead={inbox.setRead}
             onRemove={inbox.remove}
             onClose={() => setShowInbox(false)}
@@ -1487,18 +1479,10 @@ export default function Editor() {
                 : null
             }
             onPublished={(where, record) =>
-              setSite((s) => ({
-                ...s,
-                published: { ...s.published, [where]: { ...record, at: Date.now() } },
-              }))
+              setSite((s) => publishedTo(s, where, { ...record, at: Date.now() }))
             }
-            onGone={(where) =>
-              setSite((s) => {
-                const left = { ...s.published };
-                delete left[where];
-                return { ...s, published: left };
-              })
-            }
+            onGone={(where) => setSite((s) => noLongerAt(s, where))}
+            unsaved={!prefs.autosave && (!projectId || changed)}
             onClose={() => setShowPublish(false)}
           />
         )}
@@ -1583,13 +1567,17 @@ export default function Editor() {
             </button>
             <button
               onClick={() => setShowPublish(true)}
-              className="rounded-md bg-indigo-600 px-3.5 py-1.5 text-[13px] font-semibold text-white transition hover:bg-indigo-700"
+              className={`rounded-md border px-3.5 py-1.5 text-[13px] font-semibold transition ${
+                liveAddress
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
+                  : "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
+              }`}
             >
-              Publish
+              {liveAddress ? "Published" : "Publish"}
             </button>
             <Menu
               label="More"
-              dot={inbox.unread > 0 || !!account.syncError}
+              dot={unreadHere > 0 || !!account.syncError}
               items={[
                 { label: "Save", hint: "⌘S", onClick: saveToApp },
                 { label: "Save a copy", onClick: saveCopy },
@@ -1597,7 +1585,7 @@ export default function Editor() {
                 { label: "Open a file", onClick: () => fileInput.current?.click() },
                 "line",
                 ...(user
-                  ? [{ label: "Messages", badge: inbox.unread, onClick: () => setShowInbox(true) }]
+                  ? [{ label: "Messages", badge: unreadHere, onClick: () => setShowInbox(true) }]
                   : []),
                 { label: "Settings", onClick: () => setShowSettings(true) },
                 ...(account.status === "asking"
@@ -1983,25 +1971,15 @@ export default function Editor() {
                   <div className="flex items-center gap-1.5">
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-slate-300" />
                     <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                      Not on a host yet
+                      Not published
                     </span>
                   </div>
                   <div className="mt-1 flex items-center gap-1.5">
-                    {canShareByLink() && (
-                      <Tip label="Copies a link with the whole site inside it — made fresh, so it always matches what you see">
-                        <button
-                          onClick={copyShareLink}
-                          className="flex-1 rounded border border-slate-300 bg-white px-1.5 py-1 text-[10px] font-medium text-slate-700 transition hover:bg-slate-100"
-                        >
-                          {shareCopied ? "Copied ✓" : "Copy share link"}
-                        </button>
-                      </Tip>
-                    )}
                     <button
                       onClick={() => setShowPublish(true)}
                       className="flex-1 rounded border border-slate-300 bg-white px-1.5 py-1 text-[10px] font-medium text-indigo-700 transition hover:bg-slate-100"
                     >
-                      Put it online
+                      Publish
                     </button>
                   </div>
                 </>

@@ -54,6 +54,8 @@ export type PublishedRecord = {
   /** Set for sites hosted here, so they can be updated in place. */
   id?: string;
   at: number;
+  /** Taken down. Kept so that publishing again goes back to the same link. */
+  down?: boolean;
 };
 
 export type Site = {

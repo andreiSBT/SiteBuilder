@@ -1,7 +1,7 @@
 import { listProjects, sameSite, writeAll, type SavedProject } from "./projects";
 import { migrate, newId } from "./site";
 import type { Site } from "./types";
-import { recallKey, rememberKey } from "./liveClient";
+import { ownedStore, recallKey, rememberKey } from "./liveClient";
 
 /**
  * Keeping the sites in this browser and the ones in an account the same.
@@ -78,8 +78,8 @@ export function takeCloud(
     id: movedTo,
     name: `${mine.name} (from this browser)`,
     updatedAt: mine.updatedAt,
-    // Two sites can't keep the same live page up to date.
-    site: { ...mine.site, title: `${mine.site.title} (from this browser)`, published: undefined },
+    // Two sites can't share a link, or a contact form's messages.
+    site: { ...mine.site, title: `${mine.site.title} (from this browser)`, published: undefined, inbox: undefined },
   });
   return { projects, movedTo };
 }
@@ -104,20 +104,18 @@ const send = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-const OWNED = (id: string) => `sitebuilder:owned:${id}`;
-
 /** Make sure pages put online from here can be changed from anywhere. */
 async function shareKeys(user: string) {
   for (const project of listProjects()) {
     const id = project.site.published?.live?.id;
     if (!id || project.synced?.user !== user) continue;
     const key = recallKey(id);
-    if (key && localStorage.getItem(OWNED(id)) === user) continue;
+    if (key && localStorage.getItem(ownedStore(id)) === user) continue;
     const response = await fetch("/api/site/claim", send("POST", key ? { id, editKey: key } : { id }));
     if (!response.ok) continue;
     const data = await response.json();
     if (typeof data.editKey === "string") rememberKey(id, data.editKey);
-    localStorage.setItem(OWNED(id), user);
+    localStorage.setItem(ownedStore(id), user);
   }
 }
 
@@ -190,8 +188,8 @@ export function forgetAccount(user: string): string[] {
   const going = projects.filter((p) => p.synced?.user === user && !p.dirty);
   for (const { site } of going) {
     const id = site.published?.live?.id;
-    if (!id || localStorage.getItem(OWNED(id)) !== user) continue;
-    localStorage.removeItem(OWNED(id));
+    if (!id || localStorage.getItem(ownedStore(id)) !== user) continue;
+    localStorage.removeItem(ownedStore(id));
     localStorage.removeItem(`sitebuilder:editkey:${id}`);
   }
   writeAll(projects.filter((p) => !going.includes(p)));
@@ -208,7 +206,7 @@ export function outliveAccount(user: string, open: Site): Site {
     const next = { ...site, published: { ...site.published }, inbox: undefined };
     const id = next.published.live?.id;
     if (id) {
-      localStorage.removeItem(OWNED(id));
+      localStorage.removeItem(ownedStore(id));
       localStorage.removeItem(`sitebuilder:editkey:${id}`);
     }
     delete next.published.live;
