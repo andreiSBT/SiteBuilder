@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { applyAiPage, siteToAiPage } from "@/lib/aiPage";
+import { applyChanges } from "@/lib/aiNotes";
+import { siteToAiPage } from "@/lib/aiPage";
 import { askBlocky } from "@/lib/blocky";
 import { anyNumber } from "@/lib/blockyWrites";
 import { blockDef } from "@/lib/blocks";
@@ -138,11 +139,16 @@ export default function BlockyChat({
           instruction: said,
           pages: site.pages.map(({ name, slug }) => ({ name, slug })),
           selected: selected ? blocks.findIndex((b) => b.id === selected.id) : undefined,
+          last: last.current.id ? blocks.findIndex((b) => b.id === last.current.id) : undefined,
+          before: {
+            said: turns.findLast((turn) => turn.who === "you")?.text,
+            answered: turns.findLast((turn) => turn.who === "blocky")?.text,
+          },
         }),
       });
       const data = await response.json();
       if (!response.ok) return reply(data?.error ?? "That didn't work. Try again?");
-      const revised = applyAiPage(site, pageId, data.page);
+      const revised = applyChanges(site, pageId, data.changes);
       const changed = JSON.stringify(revised) !== JSON.stringify(site);
       const undo = changed ? change(site, revised) : undefined;
       const before = new Map(blocks.map((b) => [b.id, JSON.stringify(b)]));
@@ -151,7 +157,12 @@ export default function BlockyChat({
         onShow(first.id, true);
         last.current.id = first.id;
       }
-      reply(data.reply?.trim() || (changed ? "Done." : "I left it as it was. Can you say it another way?"), undo);
+      // It says "made it bold" before anything has checked that it could be.
+      const { say, ...tried } = data.changes;
+      if (!changed && Object.values(tried).some((part) => part && Object.keys(part).length > 0)) {
+        return reply("That one didn't take. It may be the same already, or something that part of the page can't do.");
+      }
+      reply(say?.trim() || (changed ? "Done." : "I left it as it was. Can you say it another way?"), undo);
     } catch {
       reply("I couldn't get through. Check your connection and try again.");
     } finally {

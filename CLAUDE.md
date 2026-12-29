@@ -59,6 +59,7 @@ src/lib/inlineEditor.ts     runs *inside* the preview iframe, never in an export
 src/lib/dragBlocks.ts       ditto — dragging blocks up and down the page
 src/lib/dropPictures.ts     ditto — dropping a picture file on the page
 src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
+src/lib/aiNotes.ts    what Claude is told about a page, and carrying out its answer
 src/lib/history.ts    undo and redo; src/lib/merge.ts puts AI edits onto a changed page
 src/app/api/…         ai/, publish/, site/, image/, check/,
                       auth/, account/, projects/, inbox/, messages/
@@ -164,9 +165,13 @@ becoming a bill.
   the deployed bundle.
 - The public site is rationed by `aiBudget.ts` — a daily dollar cap counted from what the
   SDK reports each run actually cost. Local runs are not rationed.
-- Replies are parsed, checked against `AiPageSchema` (zod), and mapped onto real blocks with
-  the builder's own defaults. A field Claude invents is ignored rather than becoming a block.
-- The edit route is **stateless on purpose**: every message sends the page as it stands, so
+- **Every token is paid for.** `askClaude.ts` is the one place that calls Claude: a small model on
+  low effort. `aiNotes.ts` sends notes on the page, not the page, and takes back only changes.
+  Before adding a line to either prompt, ask what it saves, and send it only when it could matter.
+- Anything cut short in the notes ends in `[…]`, and must never be written back to a block.
+- Replies are read by `jsonIn()`, checked with zod, and carried out by `applyChanges()`, which
+  leaves whatever wasn't mentioned as the same object. A field Claude invents is ignored.
+- The edit route is **stateless on purpose**: every message is about the page as it stands, so
   hand-typed changes count and the conversation can't drift from the screen.
 
 ## Hosting and publishing

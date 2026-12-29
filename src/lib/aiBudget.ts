@@ -12,7 +12,8 @@ import { get, put } from "@vercel/blob";
 // A Pro plan's Agent SDK credit is about $20 a month, so a dollar a day would
 // swallow it. This leaves room, and AI_DAILY_LIMIT_USD raises it.
 const DEFAULT_DAILY_LIMIT_USD = 0.5;
-const PER_VISITOR_DAILY = 5;
+// A message is a fraction of a cent, so this only stops somebody leaning on it.
+const PER_VISITOR_DAILY = 40;
 
 export const dailyLimitUsd = () => Number(process.env.AI_DAILY_LIMIT_USD) || DEFAULT_DAILY_LIMIT_USD;
 
@@ -65,7 +66,7 @@ async function writeUsage(usage: Usage) {
 export type BudgetVerdict = { ok: true } | { ok: false; reason: string };
 
 /** Roughly what one costs, held until the real figure is known. */
-const HOLD_USD = 0.05;
+const HOLD_USD = 0.01;
 
 /**
  * Is there room for another one today? If so, it's counted from this moment.

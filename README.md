@@ -53,12 +53,31 @@ won't make up a customer's review: it leaves a gap and tells you.
 Anything that needs thought goes to Claude. If any part of a message does, all of it does, or
 the two would each do half of something meant as one thing.
 
-It's told what the app is by `aiPage.ts`, which writes the lesson **from the block definitions
-themselves**: every block, every choice in the side panel, and what each one accepts. Add an
-option to a block and Claude knows about it. The answers to questions about the app live in
-`blockyKnows.ts`, and both halves use the same ones.
+### Saying it in fewer words
 
-It's **stateless on purpose**. Every message sends the page exactly as it stands, rather
+It used to be sent the whole page, every option of every block and every fact about the app, and
+to send the whole page back. Shortening a headline took five thousand tokens and cost six and a
+half cents, so fifty cents a day was seven messages. Now `aiNotes.ts` boils it down:
+
+- **Notes, not the page.** One numbered line a block. Long writing is cut short with `[…]`
+  unless the message is about it, or the block is selected.
+- **It asks for the rest.** If Claude needs a block it only saw the start of, it answers
+  `{"read":[3]}` and is asked again with that one in full. If it hands the cut words back
+  instead, that counts as asking: using them would lose the rest of somebody's paragraph.
+- **Changes, not a new page.** The answer is `{"set":{"1":{"heading":"…"}},"say":"…"}`, by block
+  number. `applyChanges()` leaves every other block as the very same object.
+- **Only what could matter.** A block's layout choices go along when the message is about how
+  things look, and a fact from `blockyKnows.ts` when it matches the question.
+- **A small model, told not to think for long.** It thinks before answering even when that's
+  switched off, and that was most of the bill.
+
+A headline now takes about 2,300 tokens in and a few hundred out, for well under a tenth of a cent.
+About 700 of those are the Agent SDK's own, and there's no taking them out.
+
+What each block is and every choice it has is still written **from the block definitions
+themselves**. Add an option to a block and Claude knows about it.
+
+It's **stateless on purpose**. Every message is about the page exactly as it stands, rather
 than Claude remembering what it wrote last time — so anything you typed by hand in between
 counts, and the conversation can't drift away from what's actually on screen.
 
@@ -67,6 +86,9 @@ so `mergeSite()` (`src/lib/merge.ts`) compares that page, Claude's version and t
 screen, and carries over only what Claude changed. If you both changed the same words, yours
 stay. **Undo** is the same merge backwards: it takes back what Blocky did and leaves
 anything you've changed yourself.
+
+The one thing it's told about the past is the last message and answer, clipped, which is enough
+for "no, darker".
 
 Text is sent with its formatting tags intact and comes back through `sanitizeRich()`, so a
 word you bolded yourself stays bold through an edit that wasn't about it.
@@ -94,7 +116,7 @@ your own machine it uses the login that's already there. Deployed, it needs
 answers `{ available: false }` and Blocky gets by on its own.
 
 With one, every visitor is spending your credit. So `aiBudget.ts` stops the lot at $0.50 a
-day (`AI_DAILY_LIMIT_USD` changes that) and each visitor at five goes.
+day (`AI_DAILY_LIMIT_USD` changes that) and each visitor at forty messages.
 
 The token wasn't enough by itself, which I only found by looking at what gets deployed. npm
 keeps the program in a package per platform, and the SDK works out which one while it runs,
@@ -354,12 +376,10 @@ hand-edited project file can't produce a class that isn't in the stylesheet.
 
 ### Claude edits don't undo any of it
 
-Claude is sent the page as words and returns it as words, so a block used to come back
-with none of the looks somebody had chosen — ask for a shorter headline and your pill
-buttons went back to being rectangles. `applyAiPage` now pairs each block with the one it
-came from — untouched ones first, then by type — and changes only the words that differ from
-what Claude was sent. A page it hands back unchanged comes out identical. Blocks keep their
-ids through an edit too, so whatever was selected stays selected.
+Claude used to return the whole page as words, so a block came back with none of the looks
+somebody had chosen: ask for a shorter headline and your pill buttons went back to being
+rectangles. Now it only says what's different, and `applyChanges()` touches nothing else. Blocks
+keep their ids through an edit too, so whatever was selected stays selected.
 
 ### Moving and sizing a button on the page
 

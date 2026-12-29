@@ -1,26 +1,8 @@
 import { jsonError } from "@/lib/publishShared";
-import { SHAPE, SYSTEM_PROMPT, aiPageToSite, pageFrom } from "@/lib/aiPage";
-import { reserveBudget, settleBudget, visitorKey } from "@/lib/aiBudget";
+import { SYSTEM_PROMPT, aiPageToSite, pageFrom } from "@/lib/aiPage";
+import { AVAILABLE, ClaudeError, withClaude } from "@/lib/askClaude";
 
-/**
- * Writes a page from a description, using the Claude Agent SDK.
- *
- * The Agent SDK authenticates with a Claude subscription rather than an API
- * key — a Pro or Max plan includes a monthly Agent SDK credit, and when that
- * runs out requests simply stop instead of quietly becoming a bill.
- *
- * On your own machine it uses the login already sitting there. Deployed, it
- * needs CLAUDE_CODE_OAUTH_TOKEN — a long-lived subscription token from
- * `claude setup-token` — and without one it stays off, so nobody can spend
- * credit that was never offered.
- *
- * Because the deployed version spends the owner's credit on behalf of
- * strangers, every public run goes through a daily money cap first.
- */
-const HAS_TOKEN = !!(process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY);
-const IS_LOCAL = process.env.NODE_ENV !== "production";
-const AVAILABLE = IS_LOCAL || HAS_TOKEN;
-
+/** Writes a page from a description. */
 const MAX_PROMPT = 600;
 
 export async function GET() {
@@ -48,68 +30,9 @@ export async function POST(request: Request) {
     return jsonError(`Keep it under ${MAX_PROMPT} characters.`);
   }
 
-  // Only the public site is rationed: on your own machine it's your own credit
-  // and your own decision.
-  const visitor = visitorKey(request);
-  if (!IS_LOCAL) {
-    const verdict = await reserveBudget(visitor);
-    if (!verdict.ok) return jsonError(verdict.reason, 429);
-  }
-
-  let text = "";
-  try {
-    // Loaded here rather than at the top of the file: it's a few megabytes of
-    // local runtime that the deployed site can never use, and an import inside
-    // the guard keeps it out of that build entirely.
-    const { query } = await import("@anthropic-ai/claude-agent-sdk");
-    const run = query({
-      prompt: `${description}\n\nReturn only JSON matching this shape, with no explanation and no code fence:\n${SHAPE}`,
-      options: {
-        model: "claude-opus-5",
-        systemPrompt: SYSTEM_PROMPT,
-        // Nothing to do but write: no file access, no shell, one turn.
-        // `tools`, not `allowedTools`: that one only says which run without asking.
-        tools: [],
-        maxTurns: 1,
-        // A deployed function has no writable home directory, so point the
-        // runtime's config at the one place it can write.
-        env: IS_LOCAL ? process.env : { ...process.env, CLAUDE_CONFIG_DIR: "/tmp/claude" },
-        // Don't pick up this project's own settings or CLAUDE.md — they're
-        // about building Sitebuilder, not about the site being written.
-        settingSources: [],
-      },
-    });
-
-    for await (const message of run) {
-      if (message.type === "result") {
-        // Before anything else: a run that went wrong was still paid for.
-        if (!IS_LOCAL) await settleBudget(message.total_cost_usd);
-        if (message.subtype !== "success") {
-          return jsonError("Claude couldn't finish that one. Try describing it differently.", 502);
-        }
-        text = message.result;
-      }
-    }
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : "";
-    if (/auth|login|credential|unauthor/i.test(detail)) {
-      return jsonError(
-        "Claude isn't signed in on this computer. Run `claude` once in a terminal and log in with your subscription.",
-        401
-      );
-    }
-    return jsonError("Couldn't reach Claude from this computer.", 502);
-  }
-
-  let parsed;
-  try {
-    parsed = pageFrom(text);
-  } catch {
-    return jsonError("That came back muddled. Try again.", 502);
-  }
-  if (!parsed.success) {
-    return jsonError("That came back muddled. Try again.", 502);
-  }
-
-  return Response.json({ site: aiPageToSite(parsed.data), reply: parsed.data.reply });
+  return withClaude(request, async (ask) => {
+    const parsed = pageFrom(await ask(SYSTEM_PROMPT, description));
+    if (!parsed.success) throw new ClaudeError("That came back muddled. Try again.", 502);
+    return Response.json({ site: aiPageToSite(parsed.data), reply: parsed.data.reply });
+  });
 }

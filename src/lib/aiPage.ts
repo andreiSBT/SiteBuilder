@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { BLOCK_ORDER, BLOCKS, BOX_KEYS, DEFAULT_THEME, FONT_OPTIONS, boxKey, cleanTheme, newBlock } from "./blocks";
-import { CANNOT, KNOWS } from "./blockyKnows";
 import { richToText, sanitizeRich } from "./sanitize";
 import { newId, slugify } from "./site";
 import type { Block, BlockType, Field, Page, Site, Theme } from "./types";
@@ -55,9 +54,11 @@ export const AiPageSchema = z.object({
 });
 
 export type AiPage = z.infer<typeof AiPageSchema>;
-type AiItem = z.infer<typeof AiBlock>;
+export type AiItem = z.infer<typeof AiBlock>;
 
 export const MAX_BLOCKS = 14;
+/** The most one message can add. */
+export const MAX_NEW = 12;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -102,9 +103,9 @@ function cleanLook(type: BlockType, look: Record<string, unknown> | undefined): 
 const RANGES = { maxWidth: [520, 1100], radius: [0, 28], spacing: [8, 80], lineHeight: [120, 200] } as const;
 
 /** What Claude chose on top of the theme that's there, leaving out anything odd. */
-function themeFrom(theme: Theme, given: Record<string, unknown> | undefined): Theme {
+export function themeFrom(theme: Theme, given: Record<string, unknown> | undefined): Theme {
   const next: Record<string, unknown> = { ...theme };
-  for (const key of ["bg", "text", "muted"]) {
+  for (const key of ["accent", "bg", "text", "muted"]) {
     if (HEX.test(String(given?.[key]))) next[key] = given![key];
   }
   for (const [key, [low, high]] of Object.entries(RANGES)) {
@@ -112,6 +113,7 @@ function themeFrom(theme: Theme, given: Record<string, unknown> | undefined): Th
     // One that hasn't changed is left alone, even if it's further than this goes.
     if (Number.isFinite(value) && value !== next[key]) next[key] = Math.min(high, Math.max(low, value));
   }
+  if (FONT_OPTIONS.some((o) => o.value === given?.font)) next.font = given!.font;
   const heading = given?.headingFont;
   if (heading === "" || FONT_OPTIONS.some((o) => o.value === heading)) next.headingFont = heading;
   return cleanTheme(next);
@@ -127,7 +129,7 @@ function themeFrom(theme: Theme, given: Record<string, unknown> | undefined): Th
  * `trim` caps the lengths. That's for a page written from nothing: when
  * changing a page that exists, a cap would cut off somebody's own writing.
  */
-function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
+export function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
   const cut = (value: string, max: number) => (trim ? value.slice(0, max) : value);
   const words: Record<string, unknown> = {};
   const rich = (key: string, value: string | undefined) => {
@@ -202,8 +204,14 @@ function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
 /** Claude writes the words; the builder still owns what a block actually is. */
 function toBlock(item: AiItem, trim: boolean): Block {
   const block = newBlock(item.type);
-  return { ...block, props: { ...block.props, ...toWords(item, trim) } };
+  const words = toWords(item, trim);
+  // It can't see the page, and has written a paragraph in letters an inch high.
+  if (trim) delete words.size;
+  return { ...block, props: { ...block.props, ...words } };
 }
+
+/** A new one for a page that exists, so nothing in it is cut to length. */
+export const blockFrom = (item: AiItem) => toBlock(item, false);
 
 /** Turn what came back into a site the builder can actually open. */
 export function aiPageToSite(page: AiPage): Site {
@@ -272,181 +280,105 @@ export function siteToAiPage(site: Site, pageId: string): AiPage {
   } as AiPage;
 }
 
-/**
- * One block after an edit: the original, with only the words Claude changed.
- *
- * Every other prop — shape, size, width, columns, card style, where a button
- * goes — belongs to whoever set it in the panel. Comparing against what was
- * sent, rather than taking the whole answer, means a block Claude left alone
- * comes back exactly as it went out.
- */
-function reword(original: Block, sent: AiItem, item: AiItem): Block {
-  const before = toWords(sent, false);
-  const after = toWords(item, false);
-  const looks = new Set(lookFields(item.type).map((f) => f.key));
-  const props = { ...original.props };
-  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
-    // Cards that go missing are more likely forgotten than deleted; words that
-    // go missing were taken out, since empty ones are never sent.
-    if (key === "items" && after.items === undefined) continue;
-    // The same goes for a choice from the panel: leaving it out isn't undoing it.
-    if (after[key] === undefined && looks.has(key)) continue;
-    props[key] = after[key] ?? "";
-  }
-  return { ...original, props };
-}
+/** About how big the words come out when nobody has chosen. */
+const USUAL: Partial<Record<BlockType, number>> = { hero: 56, heading: 30, text: 17 };
 
-/**
- * Pair each revised block with the one it came from, so it keeps its id and
- * its looks. Untouched blocks are matched first: otherwise deleting the first
- * of several paragraphs would hand each one's looks to its neighbour. What's
- * left is matched on type, in order; anything unmatched is new.
- */
-function pairUp(before: Block[], sent: AiItem[], after: AiItem[]): Block[] {
-  const print = (item: AiItem) => JSON.stringify([item.type, toWords(item, false)]);
-  const sentPrints = sent.map(print);
-  const taken = new Set<number>();
-  const take = (matches: (i: number) => boolean) => {
-    const at = before.findIndex((_, i) => !taken.has(i) && matches(i));
-    if (at !== -1) taken.add(at);
-    return at;
-  };
-
-  const pairs = after.map((item) => {
-    const wanted = print(item);
-    return take((i) => sentPrints[i] === wanted);
-  });
-  return after.map((item, n) => {
-    const at = pairs[n] !== -1 ? pairs[n] : take((i) => before[i].type === item.type);
-    return at === -1 ? toBlock(item, false) : reword(before[at], sent[at], item);
-  });
-}
-
-/**
- * Put a revised page back, keeping everything the change wasn't about.
- *
- * `site` has to be the one Claude was sent. If it has changed since, merge the
- * result onto the current one with `mergeSite`.
- */
-export function applyAiPage(site: Site, pageId: string, revised: AiPage): Site {
-  const sent = siteToAiPage(site, pageId);
-  const title = revised.title === sent.title ? site.title : richToText(revised.title);
-  const accent = HEX.test(revised.accent) ? revised.accent : site.theme.accent;
-  return {
-    ...site,
-    title: title || site.title,
-    theme: revised.theme
-      ? themeFrom({ ...site.theme, accent, font: revised.font }, revised.theme)
-      : { ...site.theme, accent, font: revised.font },
-    pages: site.pages.map((page) =>
-      page.id === pageId
-        ? { ...page, blocks: pairUp(page.blocks, sent.blocks, revised.blocks) }
-        : page
-    ),
-  };
-}
-
-/** Every block and every choice it has, from the definitions themselves. */
-function catalogue(): string {
+/** Every block, and the choices of the ones asked about, from the definitions themselves. */
+export function catalogue(looks: (type: BlockType) => boolean): string {
   return BLOCK_ORDER.map((type) => {
-    const choices = lookFields(type).map((f) =>
-      f.type === "select"
-        ? `${f.key} (${f.label}): ${f.options.map((o) => o.value).join(" | ")}`
-        : f.type === "number"
-          ? `${f.key} (${f.label}): ${f.min}-${f.max}`
-          : f.type === "text"
-            ? `${f.key} (${f.label}): words`
-            : `${f.key} (${f.label}): "#page-slug", a web address, "mailto:" or "tel:"`
-    );
-    return `- ${type}: ${WORDS[type]}${choices.length ? `\n  look: ${choices.join("; ")}` : ""}`;
+    const choices = looks(type)
+      ? lookFields(type).map((f) =>
+          f.type === "select"
+            ? `${f.key} ${f.options.map((o) => o.value).join("|")}`
+            : f.type === "number"
+              ? f.key === "size" ? `size ${USUAL[type] ?? 17} is usual, in px` : `${f.key} ${f.min}-${f.max}`
+              : f.type === "text"
+                ? `${f.key} (words)`
+                : `${f.key} (#page-slug, web address, mailto: or tel:)`
+        )
+      : [];
+    return `- ${type}: ${WORDS[type]}${choices.length ? `. look: ${choices.join("; ")}` : ""}`;
   }).join("\n");
 }
 
+export const FONTS = `${FONT_OPTIONS.map((o) => o.value).join("|")}; impact, brush and comic only for headings`;
+
 /** Which fields hold a block's words, and when it's the right one to reach for. */
 const WORDS: Record<BlockType, string> = {
-  hero: "the big opening. heading (3-8 words), subheading (one sentence), buttonText. One per page, first",
-  heading: "a section title. text",
-  text: "writing. text; a blank line starts a new paragraph",
-  image: "one picture. alt says what it should show, caption is optional. You can't choose the picture: it's a stand-in the person replaces",
-  button: "a link that looks like a button. buttonText",
-  features: "a row of cards. title, and cards of icon (one emoji), title, body. Best with 2, 3, 4 or 6",
-  gallery: "several pictures. title. Stand-ins, like image",
-  prices: "a menu, price list, opening hours or timetable. title, and cards of title, price (or a time), body (optional)",
-  faq: "questions that open. title, and cards of title (the question) and body (the answer)",
-  video: "a video. caption. The person pastes the address themselves",
-  form: "a contact form that really sends. heading, text (one line), buttonText. One per page, near the end",
-  spacer: "extra gap or a dividing line. Blocks already leave space, so it's rarely needed",
-  footer: "small print. text. One per page, always last",
+  hero: "opening. heading (3-8 words), subheading (one sentence), buttonText. One, first",
+  heading: "section title. text",
+  text: "text; blank line = new paragraph",
+  image: "a stand-in picture the person swaps. alt, caption",
+  button: "text",
+  features: "cards in a row, 2, 3, 4 or 6. title, cards [{icon: one emoji, title, body}]",
+  gallery: "stand-in pictures. title",
+  prices: "menu, prices, hours or timetable. title, cards [{title, price (or a time), body}]",
+  faq: "title, cards [{title: question, body: answer}]",
+  video: "caption. The person pastes the address",
+  form: "contact form that really sends. heading, text, buttonText. One, near the end. If the page isn't in English, look: nameLabel, emailLabel, phoneLabel, messageLabel, privacy, thanks, failed (its small words)",
+  spacer: "gap or line, rarely needed",
+  footer: "small print. text. One, last",
 };
 
-/** Said the same way whether it's writing a page or changing one. */
-const THE_APP = `You are Blocky, the helper inside Sitebuilder, where people make a website by stacking blocks.
-You are friendly, brief and plain-spoken.
+export const WRITING = `Writing: short, real sentences about this subject, in its own voice and the page's language. Never filler, "Welcome to", "unlock", "elevate" or "passion for". Never invent facts like years, awards, addresses, phone numbers or reviews: leave a plain gap, like "Your address here".`;
 
-A page is a list of blocks, top to bottom. These are all there are. There is no HTML, no CSS
-and no code, so never write any:
-${catalogue()}
+export const SYSTEM_PROMPT = `You are Blocky, the friendly helper in Sitebuilder, where a web page is a stack of blocks. Write a finished page for the site described. No HTML or CSS.
 
-"look" holds the layout choices, for example "look": {"columns": "3", "cardStyle": "outline"}.
-Use only the keys and values listed for that block, and leave out any that should stay as they are.
-A size of 0 means automatic.
+Blocks and their words:
+${catalogue((type) => ["hero", "features", "gallery", "heading", "text"].includes(type))}
+theme: bg, text, muted (#rrggbb; for a dark page set all three), headingFont, radius 0-28, spacing 8-80, maxWidth 520-1100
+fonts: ${FONTS}
 
-The whole site shares one theme:
-- accent: the colour of buttons, links and tints, as "#rrggbb". White words sit on it, so keep it dark enough
-- impact, brush and comic are for headingFont only: nobody can read a paragraph in them
-- font, for everything: ${FONT_OPTIONS.map((o) => o.value).join(" | ")}
-- theme: {"bg", "text", "muted": colours; "headingFont": a font, or "" for the same as the rest;
-  "maxWidth": 520-1100; "radius": 0-28, how round corners are; "spacing": 8-80, the air around blocks}
-- For a dark page set bg, text and muted together, and check the words stand out
+Answer with only JSON:
+{"title":"site name","accent":"#rrggbb, dark enough for white words","font":"…","theme":{…},"blocks":[{"type":"hero","heading":"…","look":{"height":"tall"}}],"reply":"one short, friendly sentence"}
 
-How to write:
-- Real sentences about this subject, in the voice it deserves. A club night is not a bank
-- Short. Headlines are 3-8 words and say something only this site could say. Cards are one sentence
-- Never "lorem ipsum", "your text here", "Welcome to our website", "unlock", "elevate" or "passion for"
-- Never make up facts that matter: years, awards, addresses, phone numbers, or quotes from customers.
-  Where one is needed, leave a gap that's plainly a gap, like "Your address here"
-- Write in the language the person writes in, or the one the page is already in. If that isn't
-  English, put the form's labels and small print into it too`;
+Leave sizes out: they suit the page as they come. Cards, gallery and form blocks have a title of their own, so no heading before one.
+5-9 blocks, hero first, footer last, in a shape that suits the subject: a restaurant wants its menu, a wedding the plan for the day. Choose colours, fonts, corners and looks together, so it feels like one design. Use image or gallery only if pictures are the whole point: the stand-ins are random landscapes.
 
-/** The shape to answer in, spelled out, because it's asked for bare JSON. */
-export const SHAPE = `{"title": string, "accent": "#rrggbb", "font": string, "theme": {"bg"?, "text"?, "muted"?, "headingFont"?, "maxWidth"?, "radius"?, "spacing"?}, "blocks": [{"type": string, "heading"?: string, "subheading"?: string, "text"?: string, "buttonText"?: string, "title"?: string, "cards"?: [{"icon"?: string, "title": string, "body"?: string, "price"?: string}], "alt"?: string, "caption"?: string, "look"?: object}], "reply": string}`;
+${WRITING}`;
 
-export const EDIT_PROMPT = `${THE_APP}
-
-Someone is looking at their page right now. They send it as it stands, with one request. Return
-the whole page in the same shape, with the request carried out and **everything else left exactly
-as it was**: same words, same order, same blocks. Don't rewrite what wasn't mentioned, and don't
-add blocks nobody asked for.
-
-Text may contain simple formatting tags like <strong> or <span style="color:#e11d48">. Keep them
-unless the request is about that formatting. You may use those two to make a word bold or coloured.
-
-If they say "this" or "it", they mean the selected block, if there is one. If the request is vague,
-make the smallest change that would please them. If they ask for more, like a new section or a
-better-looking page, do it properly.
-
-"reply" is what you say back: one short sentence on what you changed, or a question if you really
-can't tell what they want. If they asked a question rather than for a change, answer it there and
-return the page untouched. If they want something the blocks can't do, say so and offer the nearest
-thing. True things about the app:
-${[...KNOWS, ...CANNOT.filter((k) => !/translat|one page at a time/i.test(k.say))].map((k) => `- ${k.say}`).join("\n")}`;
-
-export const SYSTEM_PROMPT = `${THE_APP}
-
-The person describes what the site is for. Give them a finished page worth showing to someone:
-5-9 blocks, hero first and footer last. Give it a shape that suits the subject rather than the same
-one every time: a restaurant wants its menu, a photographer a gallery, a wedding the plan for the day.
-Choose the colours, fonts, corners and layout together so they feel like one design, and don't leave
-every block looking the way it comes.
-
-The stand-in pictures are random landscapes, and look silly on a page about something else. So use
-image and gallery only when pictures are the whole point, at most one of them, and with no caption.
-
-"reply" is one short, friendly sentence about what you made.`;
-
-/** The JSON in an answer, whether or not it came with a fence or a word of greeting. */
-export function pageFrom(answer: string) {
+/**
+ * The JSON in an answer, whether or not it came with a fence or a word of greeting.
+ *
+ * Forgiving of the slips that do happen, a real line break inside a string and
+ * a bracket too few or too many, because asking again costs a whole answer.
+ */
+export function jsonIn(answer: string): unknown {
   const from = answer.indexOf("{");
-  return AiPageSchema.safeParse(JSON.parse(answer.slice(from, answer.lastIndexOf("}") + 1)));
+  if (from === -1) return null;
+  const open: string[] = [];
+  let out = "";
+  let quoted = false;
+  for (let i = from; i < answer.length; i++) {
+    const c = answer[i];
+    if (quoted) {
+      if (c === "\\") out += c + (answer[++i] ?? "");
+      else if (c < " ") out += c === "\n" ? "\\n" : " ";
+      else {
+        out += c;
+        if (c === '"') quoted = false;
+      }
+      continue;
+    }
+    if ((c === "}" || c === "]") && c !== open.at(-1)) {
+      // One too few before this one, or one too many.
+      if (!open.includes(c)) continue;
+      while (open.at(-1) !== c) out += open.pop();
+    }
+    // Closed too early, with more still to come.
+    if (c === "}" && open.length === 1 && /^\s*,\s*"/.test(answer.slice(i + 1, i + 20))) continue;
+    out += c;
+    if (c === '"') quoted = true;
+    else if (c === "{") open.push("}");
+    else if (c === "[") open.push("]");
+    else if (c === "}" || c === "]") open.pop();
+    if (!open.length) break;
+  }
+  try {
+    return JSON.parse(out + (quoted ? '"' : "") + open.reverse().join(""));
+  } catch {
+    return null;
+  }
 }
+
+export const pageFrom = (answer: string) => AiPageSchema.safeParse(jsonIn(answer));
