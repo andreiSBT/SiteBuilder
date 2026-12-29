@@ -927,12 +927,12 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       { key: "text", label: "Text", type: "text" },
       {
         key: "place",
-        label: "When the page is short",
+        label: "Where it sits",
         type: "select",
         options: [
           // First, because the panel shows the first one for a footer without this.
-          { value: "after", label: "Follow the last block" },
-          { value: "bottom", label: "Sit at the bottom of the screen" },
+          { value: "after", label: "Wherever I put it" },
+          { value: "bottom", label: "Always at the bottom" },
         ],
       },
       {

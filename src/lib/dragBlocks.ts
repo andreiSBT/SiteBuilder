@@ -25,6 +25,16 @@ export function blockDragScript(): string {
     return Array.prototype.slice.call(document.querySelectorAll("[data-block-id]"));
   }
 
+  /** A footer that stays at the bottom: nothing goes under it, and it doesn't move. */
+  function pinned(el) {
+    return !!el.querySelector(":scope > .site-footer--bottom") || el.matches(".site-footer--bottom");
+  }
+
+  /** The lowest gap something can be dropped in. */
+  function lastSlot() {
+    return blocks().filter(function (el) { return !pinned(el); }).length;
+  }
+
   function indexOfId(id) {
     var list = blocks();
     for (var i = 0; i < list.length; i++) {
@@ -42,7 +52,7 @@ export function blockDragScript(): string {
    */
   function addHandles() {
     blocks().forEach(function (el) {
-      if (el.querySelector(":scope > ." + HANDLE)) return;
+      if (pinned(el) || el.querySelector(":scope > ." + HANDLE)) return;
       var handle = document.createElement("div");
       handle.className = HANDLE;
       handle.setAttribute("data-handle", el.getAttribute("data-block-id"));
@@ -69,6 +79,11 @@ export function blockDragScript(): string {
       return { top: pr.top + 8, left: pr.left + 24, width: Math.max(0, pr.width - 48) };
     }
     var at = Math.max(0, Math.min(index, list.length));
+    // Just under the block above, not down by a footer at the foot of the window.
+    if (at > 0 && at < list.length && pinned(list[at])) {
+      var above = list[at - 1].getBoundingClientRect();
+      return { top: above.bottom, left: above.left, width: above.width };
+    }
     if (at >= list.length) {
       var last = list[list.length - 1].getBoundingClientRect();
       return { top: last.bottom, left: last.left, width: last.width };
@@ -82,7 +97,7 @@ export function blockDragScript(): string {
       line.hidden = true;
       return;
     }
-    var at = slotPosition(index);
+    var at = slotPosition(Math.min(index, lastSlot()));
     line.hidden = false;
     // The line is positioned against the document, so the page's own scroll has
     // to be added to these viewport-relative numbers.
@@ -94,11 +109,12 @@ export function blockDragScript(): string {
   /** The gap a pointer at this height is hovering over. */
   function slotAtY(y) {
     var list = blocks();
-    for (var i = 0; i < list.length; i++) {
+    var last = lastSlot();
+    for (var i = 0; i < last; i++) {
       var r = list[i].getBoundingClientRect();
       if (y < r.top + r.height / 2) return i;
     }
-    return list.length;
+    return last;
   }
 
   // ---- dragging a block that's already on the page ----

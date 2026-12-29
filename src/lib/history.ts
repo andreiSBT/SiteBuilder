@@ -1,3 +1,4 @@
+import { keepFootersLast } from "./site";
 import type { Site } from "./types";
 
 /**
@@ -21,7 +22,12 @@ const PAUSE = 1000;
 /** …but a long run of typing still gets broken up, or one undo loses the lot. */
 const LONGEST = 5000;
 
-export const startHistory = (site: Site): History => ({ site, past: [], future: [], burst: null });
+export const startHistory = (site: Site): History => ({
+  site: keepFootersLast(site),
+  past: [],
+  future: [],
+  burst: null,
+});
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -68,10 +74,14 @@ function whatChanged(before: Site, after: Site): string | null {
       if (props.length) touched.push(`${now.blocks[i].id}.${props.sort().join("+")}`);
     }
   }
+  // A block moved past a footer that stays at the bottom ends up where it was.
+  if (touched.length === 0) return "";
   return touched.length === 1 ? touched[0] : null;
 }
 
-export function record(history: History, site: Site, now: number): History {
+export function record(history: History, next: Site, now: number): History {
+  // Every change comes through here: added, dropped, pasted, or made by Claude.
+  const site = keepFootersLast(next);
   if (site === history.site) return history;
   const what = whatChanged(history.site, site);
   if (what === "") return { ...history, site };

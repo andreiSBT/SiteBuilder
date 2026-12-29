@@ -44,6 +44,30 @@ export function newId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+const pinned = (block: Block) => block.type === "footer" && block.props?.place === "bottom";
+
+/** How many blocks sit above a footer that's kept at the bottom. */
+export const aboveFooter = (blocks: Block[]) => blocks.filter((b) => !pinned(b)).length;
+
+/**
+ * A footer set to stay at the bottom is always the last thing on its page, so a
+ * block put after it goes above it instead. Gives back the same site when there
+ * was nothing to move, which is how undo tells that nothing happened.
+ */
+export function keepFootersLast(site: Site): Site {
+  let moved = false;
+  const pages = site.pages.map((page) => {
+    const at = page.blocks.findIndex(pinned);
+    if (at === -1 || page.blocks.slice(at).every(pinned)) return page;
+    moved = true;
+    return {
+      ...page,
+      blocks: [...page.blocks.filter((b) => !pinned(b)), ...page.blocks.filter(pinned)],
+    };
+  });
+  return moved ? { ...site, pages } : site;
+}
+
 export function newPage(name: string, pages: Page[], blocks: Block[] = []): Page {
   return { id: newId("page"), name, slug: uniqueSlug(name, pages), blocks };
 }
@@ -132,7 +156,7 @@ export function migrate(raw: unknown): Site {
           : slugify(String(p?.slug || p?.name || `page-${i + 1}`)),
       blocks: Array.isArray(p?.blocks) ? p.blocks.filter(isBlock) : [],
     }));
-    return { title, theme, nav, published, ...about, pages };
+    return keepFootersLast({ title, theme, nav, published, ...about, pages });
   }
 
   if (Array.isArray(r.blocks)) {

@@ -9,7 +9,7 @@ import { copyText } from "@/lib/clipboard";
 import { canShareByLink, encodeSiteLink } from "@/lib/shareLink";
 import { recallKey, updateLiveSite } from "@/lib/liveClient";
 import { richToText, sanitizeRich } from "@/lib/sanitize";
-import { emptySite, migrate, newId, newPage, projectFromHtml, uniqueSlug } from "@/lib/site";
+import { aboveFooter, emptySite, migrate, newId, newPage, projectFromHtml, uniqueSlug } from "@/lib/site";
 import type { Block, BlockType, Field, Page, Site } from "@/lib/types";
 import {
   copyOf,
@@ -1872,14 +1872,14 @@ export default function Editor() {
                     <div className="mt-2 flex gap-1">
                       <ActionBtn
                         title="Move up"
-                        disabled={selectedIndex <= 0}
+                        disabled={selectedIndex <= 0 || selectedIndex >= aboveFooter(blocks)}
                         onClick={() => moveBlock(selectedIndex, selectedIndex - 1)}
                       >
                         ↑ Up
                       </ActionBtn>
                       <ActionBtn
                         title="Move down"
-                        disabled={selectedIndex >= blocks.length - 1}
+                        disabled={selectedIndex >= aboveFooter(blocks) - 1}
                         onClick={() => moveBlock(selectedIndex, selectedIndex + 1)}
                       >
                         ↓ Down
