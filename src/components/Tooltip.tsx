@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 
-type Bubble = { label: string; x: number; y: number; below: boolean };
+type Bubble = { label: string; rect: DOMRect };
 
 type TipApi = {
   show: (label: string, rect: DOMRect) => void;
@@ -22,6 +22,23 @@ type TipApi = {
 const TooltipContext = createContext<TipApi>({ show: () => {}, hide: () => {} });
 
 const DELAY = 400;
+/** Between the bubble and its target, and between the bubble and the window's edge. */
+const GAP = 8;
+
+/**
+ * Centred over the target, then pushed back inside the window. It has to be
+ * measured to know: the palette sits against the left edge and its descriptions
+ * are wider than its buttons, so centring alone cut their first words off.
+ */
+function place(el: HTMLDivElement | null, rect: DOMRect) {
+  if (!el) return;
+  const { offsetWidth: w, offsetHeight: h } = el;
+  const middle = rect.left + rect.width / 2 - w / 2;
+  el.style.left = `${Math.max(GAP, Math.min(middle, window.innerWidth - w - GAP))}px`;
+  // Below the target when there isn't room above.
+  const above = rect.top - GAP - h;
+  el.style.top = `${above >= GAP ? above : rect.bottom + GAP}px`;
+}
 
 /**
  * One floating bubble for the whole app, replacing the browser's `title`
@@ -46,14 +63,7 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
     (label: string, rect: DOMRect) => {
       clear();
       timer.current = window.setTimeout(() => {
-        // Flip below the target when there isn't room above.
-        const below = rect.top < 44;
-        setBubble({
-          label,
-          x: rect.left + rect.width / 2,
-          y: below ? rect.bottom + 8 : rect.top - 8,
-          below,
-        });
+        setBubble({ label, rect });
       }, DELAY);
     },
     [clear]
@@ -71,13 +81,9 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
       {children}
       {bubble && (
         <div
+          ref={(el) => place(el, bubble.rect)}
           role="tooltip"
-          className="pointer-events-none fixed z-[140] max-w-[220px] rounded-md bg-slate-900 px-2 py-1 text-[11px] font-medium leading-snug text-white shadow-lg"
-          style={{
-            left: bubble.x,
-            top: bubble.y,
-            transform: `translate(-50%, ${bubble.below ? "0" : "-100%"})`,
-          }}
+          className="pointer-events-none fixed left-0 top-0 z-[140] w-max max-w-[220px] rounded-md bg-slate-900 px-2 py-1 text-[11px] font-medium leading-snug text-white shadow-lg"
         >
           {bubble.label}
         </div>
