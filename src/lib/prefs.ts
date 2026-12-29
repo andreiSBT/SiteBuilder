@@ -3,7 +3,7 @@ export type Prefs = {
   look: "auto" | "light" | "dark";
   /** What the address by itself shows: the home page, or the last site. */
   opens: "home" | "last";
-  /** Save a new site as soon as it's changed, without being asked. */
+  /** Save every change as it's made. Off, a saved site waits for Save. */
   autosave: boolean;
   confirmDelete: boolean;
   /** Ask before following a link that leaves the site being edited. */

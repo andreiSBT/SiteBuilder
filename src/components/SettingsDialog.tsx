@@ -56,11 +56,6 @@ const APP_FIELDS: Field[] = [
 ];
 
 const APP_SWITCHES = [
-  {
-    key: "autosave",
-    label: "Save new sites by themselves",
-    help: "They're kept under Your sites on the home page as soon as you change something.",
-  },
   { key: "confirmDelete", label: "Ask before deleting a block" },
   { key: "askLinks", label: "Ask before opening a link that leaves my site" },
 ] as const;
@@ -174,6 +169,18 @@ export default function SettingsDialog({
 
       {tab === "app" && (
         <>
+          <Part title="Saving">
+            <Switch
+              label="Auto-save"
+              help={
+                prefs.autosave
+                  ? "Everything you change is saved as you work."
+                  : "Your sites, and any page you've put online with Live, only change when you press Save or ⌘S. Unsaved changes are still there after a reload."
+              }
+              on={prefs.autosave}
+              onChange={(autosave) => writePrefs({ autosave })}
+            />
+          </Part>
           <Part title="How it works">
             <FieldList
               fields={APP_FIELDS}

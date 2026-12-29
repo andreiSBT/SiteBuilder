@@ -146,6 +146,13 @@ export default function Editor() {
   const [saved, setSaved] = useState<SavedProject[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
+  /** With auto-save off: the open site isn't what's in the saved list any more. */
+  const changed = useMemo(() => {
+    if (prefs.autosave || !projectId) return false;
+    const kept = saved.find((p) => p.id === projectId)?.site;
+    // Where it's published and where its form goes are kept without asking.
+    return !kept || !sameSite({ ...kept, published: site.published, inbox: site.inbox }, site);
+  }, [prefs.autosave, projectId, saved, site]);
   const fileInput = useRef<HTMLInputElement>(null);
   const previewFrame = useRef<HTMLIFrameElement>(null);
   const dialog = useDialog();
@@ -223,24 +230,37 @@ export default function Editor() {
   }, [loaded, showStart]);
 
   useEffect(() => {
-    const onMove = () => setShowStart(isFirstRun || window.location.hash !== EDIT_HASH);
+    const onMove = () => {
+      setSaved(listProjects());
+      setShowStart(isFirstRun || window.location.hash !== EDIT_HASH);
+    };
     window.addEventListener("popstate", onMove);
     return () => window.removeEventListener("popstate", onMove);
   }, [isFirstRun]);
 
-  // Autosave.
+  // Keeping what's on screen. The browser always has it, so a reload loses
+  // nothing; whether the saved copy follows along is up to the setting.
   useEffect(() => {
     if (!loaded || isFirstRun) return;
     if (untouched.current && untouched.current !== site) leaveUnsaved(null);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(site));
-      // Once a site has been saved in the app, keep that copy up to date too,
-      // so "Save" is a one-time act rather than a chore.
-      if (projectId) saveProject(site, site.title, projectId);
+      if (!projectId) return;
+      // Asked for afresh: the first render hasn't seen the setting yet, and
+      // would save the very changes somebody chose to hold back.
+      if (readPrefs().autosave) {
+        saveProject(site, site.title, projectId);
+        return;
+      }
+      // Publishing isn't an edit. Lose where a page went and there's no
+      // changing it or taking it down.
+      const kept = getProject(projectId);
+      const { published, inbox } = site;
+      if (kept) saveProject({ ...kept.site, published, inbox }, kept.name, projectId);
     } catch {
       // Out of quota — not worth interrupting the user over.
     }
-  }, [site, loaded, isFirstRun, projectId]);
+  }, [site, loaded, isFirstRun, projectId, prefs.autosave]);
 
   // ---- the account ----
 
@@ -251,24 +271,33 @@ export default function Editor() {
       if (change.what === "moved") {
         // Changed here and somewhere else. What's on screen is this browser's
         // version, so follow it to where it went.
-        const moved = getProject(change.to);
-        if (moved) openSite(moved.site);
+        const moved = getProject(change.to)?.site;
+        if (moved) openSite(changed ? { ...site, title: moved.title, published: undefined } : moved);
         setProjectId(change.to);
         localStorage.setItem(CURRENT_KEY, change.to);
       } else if (change.what === "removed") {
         // Deleted from another computer. It stays on screen, just not saved.
-        leaveUnsaved(site);
+        leaveUnsaved(changed ? null : site);
         setProjectId(null);
         localStorage.removeItem(CURRENT_KEY);
       } else {
         const fresh = getProject(change.id);
         // Opening it again loses the caret and the undo history, so not for nothing.
-        if (fresh && !sameSite(fresh.site, site)) openSite(fresh.site);
+        if (!fresh || sameSite(fresh.site, site)) return;
+        if (!changed) return openSite(fresh.site);
+        // Newer in the account, with changes here that were never saved. Those
+        // carry on as a site of their own, so saving can't undo the other one.
+        openSite({ ...site, title: `${site.title} (from this browser)`, published: undefined });
+        setProjectId(null);
+        localStorage.removeItem(CURRENT_KEY);
       }
     },
-    [projectId, openSite, site]
+    [projectId, openSite, site, changed]
   );
   const refreshSaved = useCallback(() => setSaved(listProjects()), []);
+  // The list isn't read again for each auto-save, so it's behind when that stops.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => refreshSaved(), [prefs.autosave, refreshSaved]);
   const account = useAccount(onSynced, refreshSaved);
   const { sync, user } = account;
 
@@ -295,8 +324,18 @@ export default function Editor() {
     });
   };
 
+  /** Asks, if there are changes only auto-save would have kept. False means don't. */
+  const mayLoseChanges = async (doing: string): Promise<boolean> =>
+    !changed ||
+    dialog.confirm({
+      title: `"${site.title}" has changes you haven't saved`,
+      message: `${doing} loses them. To keep them, go back to the site and press Save.`,
+      confirmLabel: "Lose them",
+      danger: true,
+    });
+
   const signOut = async () => {
-    if (!user) return;
+    if (!user || !(await mayLoseChanges("Signing out"))) return;
     // Everything has to be safely there before it's taken off here.
     if (!(await sync())) {
       const anyway = await dialog.confirm({
@@ -1003,7 +1042,8 @@ export default function Editor() {
 
   /** Before another site takes this one's place. False means don't. */
   const keepCurrent = async (): Promise<boolean> => {
-    if (projectId || !hasWork || untouched.current === site) return true;
+    if (projectId) return mayLoseChanges("Opening something else");
+    if (!hasWork || untouched.current === site) return true;
     if (prefs.autosave && saveProject(site, site.title)) {
       refreshSaved();
       return true;
@@ -1024,7 +1064,8 @@ export default function Editor() {
   const openSaved = async (project: SavedProject) => {
     if (!(await keepCurrent())) return;
     leaveUnsaved(null);
-    openSite(project.site);
+    // The list on screen can be older than what's kept.
+    openSite((getProject(project.id) ?? project).site);
     setProjectId(project.id);
     localStorage.setItem(CURRENT_KEY, project.id);
     setActivePageId(project.site.pages[0].id);
@@ -1285,11 +1326,13 @@ export default function Editor() {
    * Keep a site hosted here in step with what's on screen.
    *
    * Waits for a pause in the typing rather than firing on every keystroke, so a
-   * sentence is one upload instead of forty.
+   * sentence is one upload instead of forty. With auto-save off it waits for
+   * Save: changes held back from your own list shouldn't be out in public.
    */
   const liveId = site.published?.live?.id;
   useEffect(() => {
     if (!loaded || !liveId || !recallKey(liveId)) return;
+    if (!prefs.autosave && (!projectId || changed)) return;
     const timer = window.setTimeout(async () => {
       setLiveStatus("saving");
       const ok = await updateLiveSite(liveId, exportHtml(site, { embedProject: true }));
@@ -1300,7 +1343,7 @@ export default function Editor() {
       }
     }, 2500);
     return () => window.clearTimeout(timer);
-  }, [site, liveId, loaded]);
+  }, [site, liveId, loaded, prefs.autosave, projectId, changed]);
 
   /**
    * Build a share link and copy it, right now.
@@ -1492,7 +1535,13 @@ export default function Editor() {
           />
           <Tip
             label={
-              projectId ? "Kept in this browser as you work" : "Save it, so it's there on the home page"
+              changed
+                ? "Auto-save is off. Click to save your changes"
+                : !projectId
+                  ? "Save it, so it's there on the home page"
+                  : prefs.autosave
+                    ? "Saved as you work"
+                    : "No changes since you saved"
             }
           >
             <button
@@ -1505,7 +1554,7 @@ export default function Editor() {
                     : "text-slate-400"
               }`}
             >
-              {saveState === "error" ? "No space" : projectId ? "Saved" : "Not saved"}
+              {saveState === "error" ? "No space" : projectId && !changed ? "Saved" : "Not saved"}
             </button>
           </Tip>
 

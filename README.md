@@ -414,8 +414,10 @@ this browser by `src/lib/prefs.ts` and never put in a site.
   frame, and isn't touched.
 - **A backup** is every saved site in one file. Putting it back never replaces anything. It
   doesn't hold the keys to live pages, so in a new browser they stay up but can't be changed.
-- **Saving by itself** is on unless you switch it off. It waits for a change, so looking at a template doesn't fill your list. A
-  site you've just deleted from there isn't put back because it's still on screen.
+- **Auto-save** is on unless you switch it off. It waits for a change, so looking at a
+  template doesn't fill your list, and a site you've just deleted from there isn't put back
+  because it's still on screen. Off, a saved site and its Live page wait for Save, and
+  anything that would lose changes asks first. Where a site is published is kept either way.
 
 ### Your own pictures
 
@@ -730,7 +732,7 @@ success rather than errors — that's what republishing looks like.
 Two kinds, deliberately:
 
 - **Inside the app**, in the browser, a site is saved as soon as you change it, and keeps
-  being saved after that. Your sites show up on the home page with live thumbnails — open,
+  being saved after that, unless you switch **Auto-save** off in Settings. Your sites show up on the home page with live thumbnails — open,
   copy, or delete them there. The word beside the title says whether it's been saved.
 - **Download** saves one `.html` file that is both things at once: a finished web page
   anyone can open, *and* the project. **Open a file…** takes it straight back, so there's
