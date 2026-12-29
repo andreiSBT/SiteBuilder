@@ -8,6 +8,7 @@ import { copyText as copy } from "@/lib/clipboard";
 import { canShareByLink, encodeSiteLink } from "@/lib/shareLink";
 import { createLiveSite, recallKey, removeLiveSite } from "@/lib/liveClient";
 import { timeAgo } from "@/lib/projects";
+import { forgetToken, readToken, rememberToken } from "@/lib/tokens";
 import type { Site } from "@/lib/types";
 import { exportHtml } from "@/lib/render";
 import { useDialog } from "./Dialogs";
@@ -22,17 +23,6 @@ type Result = {
   note?: string;
   updated?: boolean;
 };
-
-const TOKEN_KEY = (host: Host) => `sitebuilder:token:${host}`;
-
-/** A token saved earlier for this host, if there is one. */
-function readToken(host: Host): string {
-  try {
-    return localStorage.getItem(TOKEN_KEY(host)) ?? "";
-  } catch {
-    return "";
-  }
-}
 
 const HOSTS: Record<
   Host,
@@ -147,12 +137,8 @@ export default function PublishDialog({
       }
       setResult(data as Result);
       onPublished(host, { url: data.url, repoUrl: data.repoUrl, name });
-      try {
-        if (remember) localStorage.setItem(TOKEN_KEY(host), token);
-        else localStorage.removeItem(TOKEN_KEY(host));
-      } catch {
-        // Not being able to remember it isn't worth an error.
-      }
+      if (remember) rememberToken(host, token);
+      else forgetToken(host);
     } catch {
       setError("Couldn't reach the publisher. Is the site still running?");
     } finally {

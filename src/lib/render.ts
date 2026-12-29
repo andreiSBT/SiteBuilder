@@ -418,6 +418,7 @@ function aboutTags(site: Site): string {
   const firstPicture = site.pages[0]?.blocks.find((b) => b.type === "image" && b.props.src);
   const image = normalizeUrl(site.shareImage?.trim() || firstPicture?.props.src);
   const tags = [
+    ...(site.unlisted ? [`<meta name="robots" content="noindex">`] : []),
     `<meta property="og:type" content="website">`,
     `<meta property="og:title" content="${esc(site.title)}">`,
   ];
@@ -573,7 +574,7 @@ ${pageBlocks(page, site, false)}
     .join("\n");
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${esc(site.lang || "en")}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -611,7 +612,7 @@ export function previewHtml(
   if (!page) return "<!doctype html><html><body></body></html>";
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${esc(site.lang || "en")}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -42,6 +42,7 @@ import { Tip } from "./Tooltip";
 import { externalLinkPrompt, isOpenable } from "./LinkPrompt";
 import PreviewOverlay from "./PreviewOverlay";
 import PublishDialog from "./PublishDialog";
+import SettingsDialog from "./SettingsDialog";
 import StartScreen, { UnreadBadge } from "./StartScreen";
 
 const STORAGE_KEY = "sitebuilder:site:v1";
@@ -63,13 +64,6 @@ const THEME_FIELDS: Field[] = [
   { key: "radius", label: "Corner roundness", type: "number", min: 0, max: 28, step: 2 },
   { key: "spacing", label: "Air around each block", type: "number", min: 8, max: 80, step: 2 },
   { key: "lineHeight", label: "Line spacing (%)", type: "number", min: 110, max: 220, step: 5 },
-];
-
-/** How the site looks from outside. Blank ones are worked out from the page. */
-const ABOUT_FIELDS: Field[] = [
-  { key: "description", label: "Describe the site in a sentence", type: "textarea" },
-  { key: "shareImage", label: "Picture for shared links", type: "image" },
-  { key: "icon", label: "Emoji for the browser tab", type: "text" },
 ];
 
 /** Write a value at "heading" or "items.0.title" without mutating anything. */
@@ -113,6 +107,7 @@ export default function Editor() {
   const [showPublish, setShowPublish] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [showInbox, setShowInbox] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [externalHref, setExternalHref] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -549,7 +544,7 @@ export default function Editor() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key !== "z" && key !== "y") return;
-      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox) return;
+      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings) return;
       // Boxes that aren't part of the site keep the browser's own undo.
       if (e.target instanceof Element && e.target.closest("[data-native-undo]")) return;
       e.preventDefault();
@@ -557,7 +552,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox]);
+  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings]);
 
   // Escape closes the topmost layer. A dialog handles its own Escape first, so
   // answering one doesn't also close the preview underneath.
@@ -566,12 +561,13 @@ export default function Editor() {
       if (e.key !== "Escape" || dialogOpen) return;
       if (showAccount) setShowAccount(false);
       else if (showInbox) setShowInbox(false);
+      else if (showSettings) setShowSettings(false);
       else if (showPublish) setShowPublish(false);
       else if (showPreview) setShowPreview(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showPreview, showPublish, showAccount, showInbox, dialogOpen]);
+  }, [showPreview, showPublish, showAccount, showInbox, showSettings, dialogOpen]);
 
   /** Apply a change to the page currently being edited. */
   const updateActivePage = useCallback(
@@ -800,7 +796,7 @@ export default function Editor() {
   // a key pressed in there is never heard out here. Set up afresh each time, so
   // they always act on what's on screen now.
   const covered =
-    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox;
+    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings;
   useEffect(() => {
     const press = (what: unknown) => {
       if (covered) return;
@@ -1176,6 +1172,7 @@ export default function Editor() {
             onDeleteSaved={removeSaved}
             onDuplicateSaved={copySaved}
             onOpenFile={() => fileInput.current?.click()}
+            onSettings={() => setShowSettings(true)}
             account={
               account.status === "asking"
                 ? null
@@ -1220,6 +1217,20 @@ export default function Editor() {
             onSignOut={signOut}
             onDelete={deleteAccount}
             onClose={() => setShowAccount(false)}
+          />
+        )}
+
+        {showSettings && (
+          <SettingsDialog
+            site={showStart ? null : site}
+            onChange={(patch) => setSite((s) => ({ ...s, ...patch }))}
+            email={user?.email ?? null}
+            onAccount={() => {
+              if (!user) return signIn();
+              setShowSettings(false);
+              setShowAccount(true);
+            }}
+            onClose={() => setShowSettings(false)}
           />
         )}
 
@@ -1272,7 +1283,7 @@ export default function Editor() {
         <header className="flex items-center gap-3 whitespace-nowrap border-b border-slate-200 bg-white px-4 py-2.5">
           <div className="flex items-center gap-2 font-semibold">
             <Logo size={26} />
-            <span className="hidden sm:inline">Sitebuilder</span>
+            <span className="hidden xl:inline">Sitebuilder</span>
           </div>
 
           <input
@@ -1352,6 +1363,9 @@ export default function Editor() {
                 Download
               </button>
             </Tip>
+            <ToolbarIcon title="Settings" onClick={() => setShowSettings(true)}>
+              <Sliders />
+            </ToolbarIcon>
             {user && (
               <ToolbarBtn onClick={() => setShowInbox(true)}>
                 Messages
@@ -1640,18 +1654,6 @@ export default function Editor() {
                       setSite((s) => ({ ...s, theme: { ...s.theme, [key]: value } }))
                     }
                   />
-                  <h3 className="mt-5 border-t border-slate-100 pt-4 text-sm font-semibold">
-                    When it&apos;s shared
-                  </h3>
-                  <p className="mb-3 mt-0.5 text-[11px] leading-relaxed text-slate-400">
-                    What search engines and chat apps show. Leave the first two blank and
-                    they come from your first page.
-                  </p>
-                  <FieldList
-                    fields={ABOUT_FIELDS}
-                    values={site as unknown as Record<string, unknown>}
-                    onChange={(key, value) => setSite((s) => ({ ...s, [key]: value }))}
-                  />
                 </>
               ) : selected ? (
                 <>
@@ -1901,6 +1903,25 @@ function TurnArrow({ forward }: { forward?: boolean }) {
       strokeLinejoin="round"
     >
       <path d="M5.5 3 2.5 6l3 3M2.5 6h7a3.75 3.75 0 0 1 0 7.5H6" />
+    </svg>
+  );
+}
+
+/** Drawn for the same reason: the gear character is an emoji on some systems. */
+function Sliders() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    >
+      <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
+      <circle cx="10" cy="5" r="2" />
+      <circle cx="6" cy="11" r="2" />
     </svg>
   );
 }

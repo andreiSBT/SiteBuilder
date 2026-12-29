@@ -18,6 +18,7 @@ type Props = {
   onDeleteSaved: (project: SavedProject) => void;
   onDuplicateSaved: (project: SavedProject) => void;
   onOpenFile: () => void;
+  onSettings: () => void;
   /** Only offered when there's existing work to go back to. */
   onCancel?: () => void;
   /** Left out until we know whether anyone is signed in. */
@@ -37,6 +38,7 @@ export default function StartScreen({
   onDeleteSaved,
   onDuplicateSaved,
   onOpenFile,
+  onSettings,
   onCancel,
   account,
 }: Props) {
@@ -76,6 +78,12 @@ export default function StartScreen({
               className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
             >
               Open a file…
+            </button>
+            <button
+              onClick={onSettings}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              Settings
             </button>
             {onCancel && (
               <button

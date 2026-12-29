@@ -57,6 +57,30 @@ export function emptySite(): Site {
   };
 }
 
+/** English first: it's what a site without a language says it is. */
+export const LANGUAGES = [
+  { value: "en", label: "English" },
+  { value: "ar", label: "العربية" },
+  { value: "zh", label: "中文" },
+  { value: "cs", label: "Čeština" },
+  { value: "da", label: "Dansk" },
+  { value: "de", label: "Deutsch" },
+  { value: "el", label: "Ελληνικά" },
+  { value: "es", label: "Español" },
+  { value: "fr", label: "Français" },
+  { value: "hi", label: "हिन्दी" },
+  { value: "hu", label: "Magyar" },
+  { value: "it", label: "Italiano" },
+  { value: "ja", label: "日本語" },
+  { value: "nl", label: "Nederlands" },
+  { value: "pl", label: "Polski" },
+  { value: "pt", label: "Português" },
+  { value: "ro", label: "Română" },
+  { value: "sv", label: "Svenska" },
+  { value: "tr", label: "Türkçe" },
+  { value: "uk", label: "Українська" },
+];
+
 /**
  * Solid enough to work with. A type this version has never heard of still counts:
  * it isn't drawn, but dropping it would lose somebody's work.
@@ -86,7 +110,9 @@ export function migrate(raw: unknown): Site {
       : undefined;
 
   // Left off entirely when missing, so an old project comes through unchanged.
-  const about: Pick<Site, "description" | "shareImage" | "icon" | "inbox"> = {};
+  const about: Pick<Site, "description" | "shareImage" | "icon" | "inbox" | "lang" | "unlisted"> = {};
+  if (LANGUAGES.some((l) => l.value === r.lang)) about.lang = r.lang as string;
+  if (r.unlisted === true) about.unlisted = true;
   if (typeof r.inbox === "string" && VALID_INBOX.test(r.inbox)) about.inbox = r.inbox;
   for (const key of ["description", "shareImage", "icon"] as const) {
     if (typeof r[key] === "string") about[key] = r[key];

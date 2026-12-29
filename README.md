@@ -595,10 +595,14 @@ the rest of the app.
 
 ### What a shared link looks like
 
-The **Theme** tab ends with a description, a picture and an emoji for the browser tab. They
+**Settings** has a description, a picture and an emoji for the browser tab. They
 become the tags search engines and chat apps read. Left blank, the description is the
 first words on the page and the picture is its first picture, since most people will never
 fill them in.
+
+It also has the language, which is what screen readers and translators go by, and a box that
+asks search engines to leave the site out. That's a request, not a lock: anyone with the link
+can still open it.
 
 ### Taking it down
 
@@ -664,6 +668,7 @@ A token is like a password — anyone who has it can act as you on that site. So
 - It is sent to the host, used once, and **never stored or logged** by this app.
 - "Remember this token in this browser" is **off by default**. Turning it on saves it in
   `localStorage` on that computer only. Don't tick it on a shared or school computer.
+  **Settings** lists the remembered ones, with a button to forget each.
 - If one ever leaks, delete it on the host's tokens page; it stops working immediately.
 
 ### How it works

@@ -134,7 +134,7 @@ export default function Select({
             role="listbox"
             tabIndex={-1}
             onKeyDown={onKeyDown}
-            className="fixed z-[110] max-h-60 overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-xl"
+            className="fixed z-[135] max-h-60 overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-xl"
             style={{
               left: rect.left,
               width: rect.width,

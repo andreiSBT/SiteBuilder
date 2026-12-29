@@ -71,6 +71,10 @@ export type Site = {
   inbox?: string;
   /** An emoji for the browser tab. */
   icon?: string;
+  /** What it's written in, as in <html lang>. English if missing. */
+  lang?: string;
+  /** Search engines are asked to leave it out. */
+  unlisted?: boolean;
 };
 
 export type Field =
