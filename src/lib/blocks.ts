@@ -926,6 +926,16 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
     fields: [
       { key: "text", label: "Text", type: "text" },
       {
+        key: "place",
+        label: "When the page is short",
+        type: "select",
+        options: [
+          // First, because the panel shows the first one for a footer without this.
+          { value: "after", label: "Follow the last block" },
+          { value: "bottom", label: "Sit at the bottom of the screen" },
+        ],
+      },
+      {
         key: "links",
         label: "Links",
         type: "list",
@@ -939,6 +949,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
     ],
     defaults: () => ({
       text: "© 2026 My Site",
+      place: "bottom",
       links: [{ label: "Email", href: "mailto:hello@example.com" }],
     }),
     toHtml: (p, _theme, o) => {
@@ -946,7 +957,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       const rendered = links
         .map((l) => `<a href="${escUrl(l.href)}">${esc(l.label)}</a>`)
         .join("\n        ");
-      return `<footer class="block site-footer">
+      return `<footer class="block site-footer${modifier("site-footer", choice(p.place, ["bottom", "after"], "after"), "after")}">
       <p${edit(o, "text", "plain")}>${esc(p.text)}</p>
       ${rendered ? `<nav class="footer-links">\n        ${rendered}\n      </nav>` : ""}
     </footer>`;

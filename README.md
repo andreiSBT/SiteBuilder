@@ -268,6 +268,10 @@ question would shut it on whoever was typing.
 **Videos** — a picture that links to the video, not a player. Published pages are sandboxed,
 and the players refuse to run in one. YouTube addresses bring their own picture.
 
+**Footers** — on a page too short to fill the window, a footer sits at the bottom of the
+screen, or straight after the last block if you'd rather. Ones made before there was a choice
+stay where they were until you pick.
+
 **Spacers** — still a gap, and now optionally a line across it: full width, a short rule in
 the middle, or dotted.
 

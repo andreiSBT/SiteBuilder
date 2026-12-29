@@ -225,6 +225,18 @@ summary.faq__q { cursor: pointer; }
   font-size: 14px;
   text-align: center;
 }
+/*
+ * At the bottom of the screen when the page doesn't reach it. The page is
+ * stretched to the height of the window, and a sticky footer that wants to be a
+ * whole window down goes as far as the page lets it: to the end. Making the
+ * page a column with an auto margin would do it too, but would stop the space
+ * between every other pair of blocks from overlapping as it does now.
+ */
+body:has(.page:not([hidden]) .site-footer--bottom) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+body:has(.page:not([hidden]) .site-footer--bottom) > main { flex: 1 0 auto; width: 100%; display: flex; flex-direction: column; }
+body:has(.page:not([hidden]) .site-footer--bottom) .page:not([hidden]) { flex: 1 0 auto; }
+.page > .site-footer--bottom:last-child,
+.page > :has(> .site-footer--bottom):last-child { position: sticky; top: 100vh; }
 .site-footer p { margin-bottom: 8px; }
 .footer-links { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
 
