@@ -89,8 +89,11 @@ export type Site = {
   unlisted?: boolean;
   /** The menu scrolls away with the page, instead of staying in view. */
   navScrolls?: boolean;
-  /** Dark colours for visitors whose device is set to dark. */
-  night?: boolean;
+  /**
+   * Dark colours: `true` for visitors whose device is set to dark, "button" to let
+   * them switch, "always" for everybody. True came first, and is in old projects.
+   */
+  night?: true | "button" | "always";
   /** Links to other sites open in a new tab. */
   newTabs?: boolean;
 };

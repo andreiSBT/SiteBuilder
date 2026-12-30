@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BLOCKS, BLOCK_ORDER, FONT_OPTIONS, applyBox, blockDef, newBlock } from "@/lib/blocks";
-import { LOGO_HEIGHT, exportHtml, previewHtml } from "@/lib/render";
+import { LOGO_HEIGHT, exportHtml, nightOf, previewHtml } from "@/lib/render";
 import { pageTouched } from "@/lib/history";
 import { uploadImage } from "@/lib/uploadImage";
 import { copyText } from "@/lib/clipboard";
@@ -67,6 +67,25 @@ const LOGO_FIELD: Field[] = [{ key: "logo", label: "Your logo", type: "image" }]
 const LOGO_SIZE: Field[] = [
   { key: "logoHeight", label: "Logo height", type: "number", min: 20, max: 120, step: 2 },
 ];
+
+const NIGHT_FIELD: Field[] = [
+  {
+    key: "night",
+    label: "Dark mode",
+    type: "select",
+    options: [
+      { value: "", label: "Off" },
+      { value: "button", label: "A button for visitors to switch" },
+      { value: "auto", label: "When the visitor's device is dark" },
+      { value: "always", label: "Always dark" },
+    ],
+  },
+];
+const NIGHT_HELP = {
+  button: "Starts the way the visitor's device is set. Try the button in Preview.",
+  auto: "Preview shows it, if your own device is dark.",
+  always: "Your own background and text colours are kept for when you turn this off.",
+};
 
 const THEME_FIELDS: Field[] = [
   { key: "accent", label: "Accent colour", type: "color" },
@@ -134,6 +153,7 @@ export default function Editor() {
   const [showSettings, setShowSettings] = useState(false);
   const [showVisitors, setShowVisitors] = useState(false);
   const prefs = usePrefs();
+  const night = site.night === true ? "auto" : site.night;
   useLook(prefs.look);
   /**
    * The site exactly as it was when it didn't need keeping: a template just
@@ -1978,6 +1998,25 @@ export default function Editor() {
                         />
                         Show the site&apos;s name in the menu
                       </label>
+                    )}
+                  </div>
+                  <div className="mb-4 border-b border-slate-100 pb-4">
+                    <FieldList
+                      fields={NIGHT_FIELD}
+                      values={{ night: night ?? "" }}
+                      onChange={(_, value) =>
+                        setSite((s) => ({
+                          ...s,
+                          night: value === "auto" ? true : ((value || undefined) as Site["night"]),
+                        }))
+                      }
+                    />
+                    {night && (
+                      <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+                        {nightOf(site)
+                          ? `${NIGHT_HELP[night]} Words you've coloured yourself keep their colour, so check they can still be read.`
+                          : "Your page background is dark already, so this does nothing until it's a light one."}
+                      </p>
                     )}
                   </div>
                   <FieldList

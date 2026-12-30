@@ -82,7 +82,7 @@ export function emptySite(): Site {
 }
 
 /** Off unless they're on, so an old project comes through unchanged. */
-const SWITCHES = ["unlisted", "navScrolls", "night", "newTabs", "logoName", "logoHidden", "nameHidden"] as const;
+const SWITCHES = ["unlisted", "navScrolls", "newTabs", "logoName", "logoHidden", "nameHidden"] as const;
 
 /** English first: it's what a site without a language says it is. */
 export const LANGUAGES = [
@@ -139,9 +139,10 @@ export function migrate(raw: unknown): Site {
   // Left off entirely when missing, so an old project comes through unchanged.
   const about: Pick<
     Site,
-    "description" | "shareImage" | "icon" | "logo" | "logoHeight" | "inbox" | "lang" | (typeof SWITCHES)[number]
+    "description" | "shareImage" | "icon" | "logo" | "logoHeight" | "night" | "inbox" | "lang" | (typeof SWITCHES)[number]
   > = {};
   if (LANGUAGES.some((l) => l.value === r.lang)) about.lang = r.lang as string;
+  if (r.night === true || r.night === "button" || r.night === "always") about.night = r.night;
   for (const key of SWITCHES) if (r[key] === true) about[key] = true;
   if (typeof r.logoHeight === "number") about.logoHeight = r.logoHeight;
   if (typeof r.inbox === "string" && VALID_INBOX.test(r.inbox)) about.inbox = r.inbox;

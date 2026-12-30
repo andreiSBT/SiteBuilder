@@ -21,11 +21,6 @@ const SITE_FIELDS: Field[] = [
 
 /** Yes-or-no ones. The words say what being ticked does. */
 const SITE_SWITCHES = [
-  {
-    key: "night",
-    label: "Go dark for visitors whose device is dark",
-    help: "Preview shows it, if yours is. Words you've coloured yourself keep their colour, so check they can still be read.",
-  },
   { key: "newTabs", label: "Open links to other sites in a new tab" },
   {
     key: "unlisted",

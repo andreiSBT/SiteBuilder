@@ -19,18 +19,77 @@ function isDark(color: string): boolean {
   return r * 0.299 + g * 0.587 + b * 0.114 < 90;
 }
 
+/** Which kind of dark mode a site has. One that's dark already has no use for it. */
+export const nightOf = (site: Site) => (isDark(cleanTheme(site.theme).bg) ? undefined : site.night);
+
+/** Set on the page by its own script, when visitors have a button for it. */
+const DARK_NOW = '[data-look="dark"]';
+
 /**
  * The same page after dark. The accent is kept where it's a background, since
  * the words on it are white; where it's the words, it's lightened to be read.
  */
-const NIGHT_CSS = `
-@media (prefers-color-scheme: dark) {
-  :root { color-scheme: dark; --bg: #12141a; --text: #e9ebf0; --muted: #a5adbb; }
-  a:not(.btn, .link-btn, .nav-brand, [data-nav]), .btn--outline, .btn--soft, .btn--link,
-  .site-nav nav a[aria-current="page"], .faq__q::after {
-    color: color-mix(in srgb, var(--accent) 55%, #fff);
-  }
-}`;
+function nightCss(night: Site["night"]): string {
+  const root = night === "button" ? `:root${DARK_NOW}` : ":root";
+  // :where() adds no weight, so a rule wins or loses here as it does by day.
+  const within = night === "button" ? `:where(${DARK_NOW}) ` : "";
+  const accented = [
+    "a:not(.btn, .link-btn, .nav-brand, [data-nav])",
+    ".btn--outline",
+    ".btn--soft",
+    ".btn--link",
+    '.site-nav nav a[aria-current="page"]',
+    ".faq__q::after",
+  ].map((selector) => within + selector);
+  const rules = `${root} { color-scheme: dark; --bg: #12141a; --text: #e9ebf0; --muted: #a5adbb; }
+${accented.join(", ")} { color: color-mix(in srgb, var(--accent) 55%, #fff); }`;
+  return night === true ? `\n@media (prefers-color-scheme: dark) {\n${rules}\n}` : `\n${rules}`;
+}
+
+const LOOK_BUTTON_CSS = `
+.look-btn { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.look-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.look-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.look-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.look-btn--alone { position: absolute; top: 12px; right: 12px; z-index: 9; }
+.look-btn .sun, ${DARK_NOW} .look-btn .moon { display: none; }
+${DARK_NOW} .look-btn .sun { display: block; }`;
+
+/** A moon by day and a sun by night: what pressing it gets you. */
+const lookButton = (alone: boolean) =>
+  `<button type="button" class="look-btn${alone ? " look-btn--alone" : ""}" aria-label="Dark mode" aria-pressed="false" data-look-btn>` +
+  `<svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>` +
+  `<svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>`;
+
+/**
+ * In the head, so a dark page is never seen light first. It starts as the
+ * visitor's device is, or as they left it. A page on a Sitebuilder link is
+ * sandboxed and can't remember, so there it's always the device.
+ */
+const LOOK_FIRST = `<script>
+(function () {
+  var look = null;
+  try { look = localStorage.getItem("site-look"); } catch (e) {}
+  if (look ? look === "dark" : matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.look = "dark";
+})();
+</script>
+`;
+
+const LOOK_SCRIPT = `<script>
+(function () {
+  var root = document.documentElement;
+  var button = document.querySelector("[data-look-btn]");
+  function say() { button.setAttribute("aria-pressed", root.dataset.look === "dark"); }
+  button.addEventListener("click", function () {
+    var look = root.dataset.look === "dark" ? "light" : "dark";
+    root.dataset.look = look;
+    try { localStorage.setItem("site-look", look); } catch (e) {}
+    say();
+  });
+  say();
+})();
+</script>
+`;
 
 /** The stylesheet that ships with every exported site. */
 export function siteCss(site: Site): string {
@@ -363,7 +422,10 @@ function brandHtml(site: Site): string {
  */
 function navHtml(site: Site, activeSlug: string): string {
   const linked = site.nav && site.pages.length > 1;
-  if (!site.pages.length || (!linked && !logoOnPage(site))) return "";
+  const button = nightOf(site) === "button";
+  if (!site.pages.length) return "";
+  // Not worth a bar of its own, so it sits in the corner.
+  if (!linked && !logoOnPage(site)) return button ? `${lookButton(true)}\n` : "";
   const links = site.pages
     .map(
       (p) =>
@@ -386,7 +448,7 @@ function navHtml(site: Site, activeSlug: string): string {
         ${links}
       </nav>`
           : ""
-      }
+      }${button ? `\n      ${lookButton(false)}` : ""}
     </div>
   </header>
 `;
@@ -632,6 +694,8 @@ export function exportHtml(
   opts: { interactive?: boolean; guardExternalLinks?: boolean; embedProject?: boolean; origin?: string } = {}
 ): string {
   const interactive = opts.interactive !== false;
+  const night = nightOf(site);
+  const button = night === "button";
   // Where this builder is, for the parts of a page that call home.
   const origin = opts.origin ?? globalThis.location?.origin ?? "";
   const pages = site.pages
@@ -655,15 +719,15 @@ ${aboutTags(site)}
 <style>
 ${siteCss(site)}${
     // Not on the home page's little pictures, which show what you made.
-    site.night && interactive && !isDark(cleanTheme(site.theme).bg) ? NIGHT_CSS : ""
-  }
+    night && (interactive || night === "always") ? nightCss(night) : ""
+  }${button ? LOOK_BUTTON_CSS : ""}
 </style>
-</head>
+${button && interactive ? LOOK_FIRST : ""}</head>
 <body>
 ${navHtml(site, site.pages[0]?.slug ?? "")}<main>
 ${site.newTabs ? inNewTabs(pages) : pages}
 </main>
-${interactive ? routingScript(site) + formScript(site, origin, !!opts.guardExternalLinks) : ""}${
+${interactive ? routingScript(site) + (button ? LOOK_SCRIPT : "") + formScript(site, origin, !!opts.guardExternalLinks) : ""}${
     opts.guardExternalLinks ? EXTERNAL_LINK_GUARD : ""
   }${opts.embedProject ? embeddedProject(site) : ""}</body>
 </html>
@@ -686,6 +750,8 @@ export function previewHtml(
   const page = site.pages.find((p) => p.id === pageId) ?? site.pages[0];
   if (!page) return "<!doctype html><html><body></body></html>";
 
+  // The button is there to be seen; pressing it is for Preview and the real page.
+  const night = nightOf(site);
   return `<!doctype html>
 <html lang="${esc(site.lang || "en")}">
 <head>
@@ -693,7 +759,7 @@ export function previewHtml(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(site.title)}</title>
 <style>
-${siteCss(site)}
+${siteCss(site)}${night === "always" ? nightCss(night) : ""}${night === "button" ? LOOK_BUTTON_CSS : ""}
 /* The rounding is for the outlines, which follow it. A block has no background of its own. */
 .sb-pick { position: relative; border-radius: 8px; }
 .sb-pick:hover { outline: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: -1px; }

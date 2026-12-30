@@ -476,7 +476,7 @@ As with undo, the frame listens too, and passes them on as `sb:key`. **Settings*
 ### Settings
 
 Two kinds, kept apart. **This site** is part of the site and goes wherever it goes: the name,
-description and language, the menu, dark colours for visitors whose device is dark, and
+description and language, the menu, and
 whether links to other sites open a new tab. **App** is how you like the builder, kept in
 this browser by `src/lib/prefs.ts` and never put in a site.
 
@@ -526,6 +526,19 @@ one as an ordinary picture first, 1000 pixels along its longest side.
 
 It's part of Plus, so on Free the Theme tab offers that instead. A site that already has a logo
 keeps it, and can still change it, whatever plan you're on.
+
+### Dark mode for a site
+
+In the **Theme** tab: off, on a button visitors can press, following their device, or always. It
+swaps the background, text and muted colours for dark ones and lightens the accent where it's
+used for words. The colours picked for the site aren't touched, so turning it off brings them back.
+
+- **The button** is a moon in the top bar, or in the corner if there's no bar. It starts as the
+  visitor's device is. It remembers what they chose on your own host, but not on a Sitebuilder
+  link: pages there are sandboxed, and a sandboxed page isn't allowed to store anything.
+- **In the editor** *Always* shows as it is. The other two show the light page, because that's the
+  one whose colours are being picked; Preview has the real thing.
+- **A site that's dark already** has nothing to switch to, so it does nothing there.
 
 ### Preview no longer jumps to the top
 
