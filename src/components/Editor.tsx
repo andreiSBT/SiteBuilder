@@ -1889,6 +1889,12 @@ export default function Editor() {
                       Goes at the top of every page, and in the browser tab unless Settings has an
                       emoji for that.
                     </p>
+                    <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                      <span className="mr-1.5 rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700">
+                        Plus
+                      </span>
+                      Free for everyone until the Plus plan is ready.
+                    </p>
                   </div>
                   <FieldList
                     fields={THEME_FIELDS}

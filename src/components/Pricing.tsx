@@ -14,6 +14,8 @@ type Plan = {
 /**
  * Only for show so far: nothing charges anybody, and nothing checks a plan. So
  * Free lists what's really there today, and the other two are marked as coming.
+ * The logo is the exception: it works for everybody until Plus can be bought,
+ * and the Theme tab says so.
  */
 const PLANS: Plan[] = [
   {
@@ -35,6 +37,7 @@ const PLANS: Plan[] = [
     includes: [
       "Everything in Free",
       "Your own web address",
+      "Your own logo on every page",
       "An email when somebody writes to you",
       "See how many people visit",
       "Older versions of your site, kept for 30 days",

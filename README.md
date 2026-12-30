@@ -519,6 +519,9 @@ else in it. It's also the picture in the browser tab, unless Settings has an emo
 Logos often come as SVG files, which can't be stored for the reason above. The browser draws
 one as an ordinary picture first, 1000 pixels along its longest side.
 
+It's listed under Plus, and the Theme tab says so, but nothing is locked: there's no Plus to buy
+yet, so locking it would only take it away from everybody.
+
 ### Preview no longer jumps to the top
 
 Any change the frame didn't make itself replaces the whole preview document, and a fresh
