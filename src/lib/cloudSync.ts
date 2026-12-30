@@ -1,6 +1,7 @@
 import { listProjects, sameSite, writeAll, type SavedProject } from "./projects";
 import { migrate, newId } from "./site";
 import type { Site } from "./types";
+import { putAside } from "./kept";
 import { ownedStore, recallKey, rememberKey } from "./liveClient";
 
 /**
@@ -141,6 +142,10 @@ export async function syncProjects(user: string, onChange: (change: SyncChange) 
     else onChange({ id: item.id, what: "replaced" });
   }
 
+  // Deleted there, but this may be the only place left to get it back from.
+  for (const project of listProjects()) {
+    if (plan.remove.includes(project.id)) await putAside(project).catch(() => {});
+  }
   // Looked at again: one of these may have been edited since the plan was made.
   const gone = plan.remove.filter((id) => !listProjects().find((p) => p.id === id)?.dirty);
   if (gone.length) {

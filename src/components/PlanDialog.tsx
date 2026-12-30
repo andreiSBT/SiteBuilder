@@ -34,7 +34,7 @@ export default function PlanDialog({
           </span>
           <p className="mt-4 text-base font-semibold text-slate-900">It&apos;s yours, and it cost nothing.</p>
           <p className="mt-1.5 max-w-xs text-[13px] leading-relaxed text-slate-500">
-            Your logo goes at the top of the Theme tab, and Visitors is behind the dots at the top.
+            Your logo goes at the top of the Theme tab. Visitors and Older versions are behind the dots at the top, and a password is under Publish.
             {later && " The parts still being made will turn up here when they're ready."}
           </p>
           <button

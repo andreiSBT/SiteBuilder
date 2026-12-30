@@ -1,6 +1,6 @@
 import { VALID_ID, keyMatches } from "@/lib/liveSite";
 import { jsonError } from "@/lib/publishShared";
-import { visitsTo } from "@/lib/visitStore";
+import { sourcesOf, visitsTo } from "@/lib/visitStore";
 
 /**
  * How many people have been to a page, for whoever can change it. A POST so that
@@ -14,7 +14,8 @@ export async function POST(request: Request) {
   }
   if (!process.env.DATABASE_URL) return jsonError("Visitors aren't counted here.", 503);
   try {
-    return Response.json({ days: await visitsTo(id) }, { headers: { "cache-control": "no-store" } });
+    const [days, sources] = await Promise.all([visitsTo(id), sourcesOf(id)]);
+    return Response.json({ days, sources }, { headers: { "cache-control": "no-store" } });
   } catch {
     return jsonError("Couldn't get the numbers. Try again in a moment.", 502);
   }

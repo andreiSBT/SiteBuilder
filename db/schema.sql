@@ -72,3 +72,24 @@ create table if not exists visits_seen (
   visitor text not null,
   primary key (day, site_id, visitor)
 );
+
+-- Where the day's visitors came from, what they used and their country: totals, with
+-- nothing to say which was whose. Kept as long as they're shown.
+create table if not exists visit_sources (
+  site_id text not null,
+  day date not null,
+  kind text not null,
+  name text not null,
+  visitors integer not null default 0,
+  primary key (site_id, day, kind, name)
+);
+
+-- Guesses at the password of a page, so that nobody gets to try them all. Gone in
+-- a couple of hours, and at once for whoever gets it right.
+create table if not exists unlock_tries (
+  site_id text not null,
+  visitor text not null,
+  hour timestamptz not null,
+  tries integer not null default 0,
+  primary key (site_id, visitor, hour)
+);

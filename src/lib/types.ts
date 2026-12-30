@@ -56,6 +56,8 @@ export type PublishedRecord = {
   at: number;
   /** Taken down. Kept so that publishing again goes back to the same link. */
   down?: boolean;
+  /** It has a password. What it is isn't kept anywhere, here least of all. */
+  locked?: boolean;
 };
 
 export type Site = {

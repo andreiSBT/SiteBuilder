@@ -688,22 +688,25 @@ const EXTERNAL_LINK_GUARD = `<script>
  * `guardExternalLinks` is for the in-app preview only: a link that leaves the
  * site is reported to the editor, which asks before opening it. The real
  * exported file never includes this — visitors expect links to just work.
+ *
+ * `start` is the slug of the page to show when there's no script to switch to it.
  */
 export function exportHtml(
   site: Site,
-  opts: { interactive?: boolean; guardExternalLinks?: boolean; embedProject?: boolean; origin?: string } = {}
+  opts: { interactive?: boolean; start?: string; guardExternalLinks?: boolean; embedProject?: boolean; origin?: string } = {}
 ): string {
   const interactive = opts.interactive !== false;
   const night = nightOf(site);
   const button = night === "button";
   // Where this builder is, for the parts of a page that call home.
   const origin = opts.origin ?? globalThis.location?.origin ?? "";
+  const first = site.pages.find((page) => page.slug === opts.start) ?? site.pages[0];
   const pages = site.pages
     .map(
-      (page, i) =>
+      (page) =>
         `    <section class="page" id="${esc(page.slug)}" data-title="${esc(
           `${site.title} · ${page.name}`
-        )}"${i === 0 ? "" : " hidden"}>
+        )}"${page === first ? "" : " hidden"}>
 ${pageBlocks(page, site, false)}
     </section>`
     )
@@ -724,7 +727,7 @@ ${siteCss(site)}${
 </style>
 ${button && interactive ? LOOK_FIRST : ""}</head>
 <body>
-${navHtml(site, site.pages[0]?.slug ?? "")}<main>
+${navHtml(site, first?.slug ?? "")}<main>
 ${site.newTabs ? inNewTabs(pages) : pages}
 </main>
 ${interactive ? routingScript(site) + (button ? LOOK_SCRIPT : "") + formScript(site, origin, !!opts.guardExternalLinks) : ""}${

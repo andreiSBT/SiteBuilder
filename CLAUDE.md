@@ -60,6 +60,8 @@ src/lib/dragBlocks.ts       ditto — dragging blocks up and down the page
 src/lib/dropPictures.ts     ditto — dropping a picture file on the page
 src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
 src/lib/aiNotes.ts    what Claude is told about a page, and carrying out its answer
+src/lib/kept.ts       older versions and deleted sites, in IndexedDB
+src/lib/siteLock.ts   the password on a published page, kept on its first line
 src/lib/history.ts    undo and redo; src/lib/merge.ts puts AI edits onto a changed page
 src/app/api/…         ai/, publish/, site/, image/, check/,
                       auth/, account/, projects/, inbox/, messages/, visits/
@@ -114,6 +116,9 @@ and relative paths, nothing else. `class` is an allowlist of exactly one value,
 `previewHtml()` takes it back as an argument, because a sandboxed frame's `scrollY` can't
 be read from outside. Anything that adds a new way to rebuild the document gets this for
 free; anything that bypasses `previewHtml()` loses it.
+
+**A published page is written with `storePage()` and read with `readPage()`.** Its first line may be a
+password, and writing the page any other way takes that off and shows it to everybody.
 
 **Saved sites go through `saveProject()`.** It marks a synced one as changed, which is what
 sends it to the account. Writing to the list any other way loses the change at the next sync.

@@ -1,7 +1,9 @@
-import { BlobNotFoundError, del, head, put } from "@vercel/blob";
+import { del } from "@vercel/blob";
 import { disownLive } from "@/lib/accountStore";
 import { jsonError } from "@/lib/publishShared";
 import { VALID_ID, editKeyFor, keyMatches, newSiteId, sitePath } from "@/lib/liveSite";
+import { readPage, type Lock } from "@/lib/siteLock";
+import { storePage } from "@/lib/storePage";
 
 /** A page this size is already far larger than anything the builder makes. */
 const MAX_BYTES = 2_000_000;
@@ -22,18 +24,6 @@ function checkHtml(html: unknown): string | null {
   return html;
 }
 
-async function store(id: string, html: string) {
-  await put(sitePath(id), html, {
-    access: "private",
-    contentType: "text/html; charset=utf-8",
-    allowOverwrite: true,
-    addRandomSuffix: false,
-    // Read back through our own route with the cache off, so an edit shows up
-    // immediately rather than up to a minute later.
-    cacheControlMaxAge: 0,
-  });
-}
-
 /**
  * Put a site online: for the first time, or back at a link it had before. Only
  * this brings back one that was taken down; an update to it is refused.
@@ -50,14 +40,18 @@ export async function POST(request: Request) {
     if (refused) return refused;
   }
   const id = body.id ?? newSiteId(typeof body.title === "string" ? body.title : "site");
+  let lock: Lock | null = null;
   try {
-    await store(id, html);
+    // Another browser may have put it up already, with a password on it.
+    if (body.id !== undefined) lock = (await readPage(id))?.lock ?? null;
+    await storePage(id, html, lock);
   } catch {
     return jsonError("Couldn't save the page. Try again in a moment.", 502);
   }
 
   return Response.json({
     id,
+    locked: !!lock,
     editKey: editKeyFor(id),
     url: new URL(`/site/${id}`, request.url).toString(),
   });
@@ -88,14 +82,9 @@ export async function PUT(request: Request) {
   try {
     // One that's been taken down stays down. Another browser with the site open
     // would otherwise put it straight back with its next edit.
-    await head(sitePath(id));
-  } catch (error) {
-    return error instanceof BlobNotFoundError
-      ? jsonError("That page has been taken down.", 410)
-      : jsonError("Couldn't save the page. Try again in a moment.", 502);
-  }
-  try {
-    await store(id, html);
+    const page = await readPage(id);
+    if (!page) return jsonError("That page has been taken down.", 410);
+    await storePage(id, html, page.lock);
   } catch {
     return jsonError("Couldn't save the page. Try again in a moment.", 502);
   }

@@ -37,10 +37,12 @@ export const PLANS: Plan[] = [
     includes: [
       { what: "Everything in Free" },
       { what: "Your own logo on every page" },
-      { what: "See how many people visit" },
+      { what: "See how many people visit, and where they come from" },
+      { what: "A password on a site that isn't for everyone" },
+      { what: "Older versions of your site, kept for 30 days" },
+      { what: "Get back a site you deleted, for 30 days" },
       { what: "Your own web address", soon: true },
       { what: "An email when somebody writes to you", soon: true },
-      { what: "Older versions of your site, kept for 30 days", soon: true },
     ],
   },
   {

@@ -1,4 +1,4 @@
-import type { VisitDay } from "./visitStore";
+import type { VisitDay, VisitSource } from "./visitStore";
 
 /**
  * Talking to the live-site store from the browser.
@@ -28,7 +28,19 @@ export function recallKey(id: string): string | null {
 /** Set once an account has been told this page is theirs. */
 export const ownedStore = (id: string) => `sitebuilder:owned:${id}`;
 
-export type LiveSite = { id: string; editKey: string; url: string };
+export type LiveSite = { id: string; editKey: string; url: string; locked?: boolean };
+
+/**
+ * One change to a page at a time. Every update is stored with the password the page
+ * already has, so one sent just before a password was set could land after it, and
+ * take it off again.
+ */
+let line: Promise<unknown> = Promise.resolve();
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const mine = line.then(run, run);
+  line = mine.catch(() => {});
+  return mine;
+}
 
 /** Put a site online, back at the link it had if it's had one. */
 export async function createLiveSite(html: string, title: string, before?: string): Promise<LiveSite> {
@@ -48,12 +60,33 @@ export async function createLiveSite(html: string, title: string, before?: strin
 export async function updateLiveSite(id: string, html: string): Promise<boolean> {
   const editKey = recallKey(id);
   if (!editKey) return false;
-  const response = await fetch("/api/site", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, editKey, html }),
-  });
+  const response = await inTurn(() =>
+    fetch("/api/site", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, editKey, html }),
+    })
+  );
   return response.ok;
+}
+
+/** Put a password on a page, or take it off with null. Throws words to show. */
+export async function lockLiveSite(id: string, password: string | null): Promise<void> {
+  let response: Response;
+  try {
+    response = await inTurn(() =>
+      fetch("/api/site/lock", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, editKey: recallKey(id), password }),
+      })
+    );
+  } catch {
+    throw new Error("Couldn't reach the page. Check your internet connection.");
+  }
+  if (response.ok) return;
+  const data = await response.json().catch(() => null);
+  throw new Error(data?.error ?? "Couldn't change the password.");
 }
 
 /** Take a page down. Throws words to show. The key stays, for putting it back. */
@@ -71,8 +104,10 @@ export async function removeLiveSite(id: string): Promise<void> {
   localStorage.removeItem(ownedStore(id));
 }
 
+export type Visits = { days: VisitDay[]; sources: VisitSource[] };
+
 /** Who's been to a page, day by day. Throws words to show. */
-export async function fetchVisits(id: string): Promise<VisitDay[]> {
+export async function fetchVisits(id: string): Promise<Visits> {
   let response: Response;
   try {
     response = await fetch("/api/visits", {
@@ -87,5 +122,5 @@ export async function fetchVisits(id: string): Promise<VisitDay[]> {
   if (!response.ok || !Array.isArray(data?.days)) {
     throw new Error(data?.error ?? "Try again in a moment.");
   }
-  return data.days;
+  return { days: data.days, sources: Array.isArray(data.sources) ? data.sources : [] };
 }

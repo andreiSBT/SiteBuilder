@@ -754,9 +754,30 @@ in the page, no cookie, and pages published before this existed are counted too.
 - **Only on a Sitebuilder link.** A page on your own Vercel or GitHub never comes past here, and
   counting it would mean putting a script in it that reports home.
 - Days start at midnight in UTC, not where you are.
+- **Where they came from is kept as totals**: how many from each site, on which sort of device, from
+  which country (Vercel says). Nothing ties one to another or to a person. Only the name of the
+  site that linked is kept, never the whole address. Most apps don't say, so they count as "The
+  link itself", and an iPad says it's a Mac.
 
 It's part of Plus, but everyone's are counted, so the numbers are there when you get it. After
-pulling this, run `npm run db:setup` once for the two new tables.
+pulling this, run `npm run db:setup` once for the new tables.
+
+### A password on a site
+
+*Password*, in the Published box, for a site that isn't for everyone. It's part of Plus, and only
+works on a Sitebuilder link, since we have to be the one serving the page (`src/lib/siteLock.ts`).
+
+- **The lock is the first line of the stored page**, as a salted hash. In the database it would
+  have meant that every site goes down when the database does, and two things to keep in step. The
+  first line is taken off before the page is sent.
+- **Every update reads the lock and writes it back.** So the browser sends its changes one at a time:
+  an update already on its way when a password was set would have landed after it, and taken it off.
+- The right password gets a cookie that works for that one page for 30 days. It's made from the
+  hash, so changing the password shuts out everyone who knew the old one.
+- Ten guesses an hour each. The page that asks says nothing about the site, not even its name.
+- Taking the page down deletes the lock with it. Publish says so before you put it back.
+- It covers the page, not the pictures in it: those have addresses of their own, and anyone given
+  one can open it. A downloaded copy has no password either.
 
 ### What a shared link looks like
 
@@ -864,6 +885,22 @@ to download a project file.
 - Old `site-project.json` files still open.
 - Old project files from before pages existed still open — `migrate()` in `src/lib/site.ts`
   turns their single block list into one "Home" page.
+
+### Older versions, and deleted sites
+
+Undo is gone when you close the tab. *Older versions*, behind the dots, isn't: `src/lib/kept.ts`
+keeps what a saved site looked like for 30 days. It's part of Plus, but everyone's are kept, so
+they're there when you get it.
+
+- One is kept when a site is opened, every ten minutes while you work, when you press Save, and
+  just before you go back to another. After a day, only the last one of each day stays.
+- **Going back is a change like any other.** It can be undone, it's sent to the published page, and the
+  link and the inbox stay as they are.
+- A deleted site goes to *Deleted*, beside "Your sites", for the same 30 days. It comes back with
+  the id it had, because that's what its versions are kept under.
+- They're in IndexedDB, not `localStorage`, which has no room for a month of them. So they're **in this
+  browser only**: signing in doesn't bring them to another computer, and clearing the browser
+  loses them. Signing out removes the account's.
 
 ## Accounts
 

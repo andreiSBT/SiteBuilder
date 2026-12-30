@@ -127,7 +127,7 @@ KNOWS.unshift(
   },
   {
     ask: /\b(how many (?:people|visitors|views|customers)|visitors|views|stats|statistics|who(?:s| has|s been)? (?:visited|looked|seen|looking))\b/i,
-    say: "Press the dots at the top, then Visitors. It shows how many people came each day. It's part of Plus, which is free for now.",
+    say: "Press the dots at the top, then Visitors. It shows how many people came each day and where they came from. It's part of Plus, which is free for now.",
   },
   {
     ask: /\b(slow|broken|not working|doesnt work|isnt working|wont (?:work|load|open|save|let)|keeps? (?:crashing|freezing)|bug|glitch\w*|stuck|frozen)\b/i,
@@ -146,8 +146,16 @@ KNOWS.unshift(
     say: "Open the Theme tab and choose your logo at the top. It's part of Plus, which is free for now. It goes at the top of every page and in the browser tab. Settings can put an emoji in the tab instead.",
   },
   {
+    ask: /\b(password\w*|lock (?:it|the|my)|only (?:my |some |certain )?(?:friends|family|people|members|guests) (?:can )?(?:see|open|get))\b/i,
+    say: "Publish it, then press Published at the top and choose Password. Only people who know it can open the page. It's part of Plus, which is free for now.",
+  },
+  {
+    ask: /\b((?:older|old|earlier|previous|last) versions?|version history|how (?:it|the site|my site) (?:was|looked) (?:before|yesterday|last week|earlier)|(?:deleted|lost) (?:my|a|the) (?:whole )?(?:site|website)|(?:yesterday|last week)s? (?:version|one))\b/i,
+    say: "Press the dots at the top, then Older versions, to go back to how it was in the last 30 days. A site you deleted is on the home page, under Deleted. Both are part of Plus, which is free for now.",
+  },
+  {
     ask: /\b(who can see|private|secret|public|anyone (?:see|find)|everyone see|safe|steal|copy it)\b/i,
-    say: "Nobody sees it until you publish. After that, anyone with the address can. Settings can ask search engines to leave it out.",
+    say: "Nobody sees it until you publish. After that, anyone with the address can, unless you put a password on it under Publish. Settings can ask search engines to leave it out.",
   },
   {
     ask: /\b((?:work|edit|do) (?:on )?(?:it |this )?(?:together|with)|my (?:friend|mate|brother|sister|wife|husband|partner|son|daughter|staff) (?:\w+ ){0,2}(?:edit|change|help|work)|two people|same time)\b/i,
@@ -159,7 +167,7 @@ KNOWS.unshift(
   },
   {
     ask: /\b(delete (?:the|my) (?:whole )?(?:site|website|account)|take (?:it|the site) (?:down|offline)|unpublish|close (?:it|the site))\b/i,
-    say: "To take a site off the internet, press Publish and take it down there. To delete it for good, use the ✕ on its card on the home page.",
+    say: "To take a site off the internet, press Publish and take it down there. To delete it, use the ✕ on its card on the home page. It stays under Deleted for 30 days.",
   },
 );
 

@@ -1,7 +1,16 @@
 import { after } from "next/server";
-import { get } from "@vercel/blob";
-import { VALID_ID, sitePath } from "@/lib/liveSite";
-import { countVisit } from "@/lib/visitStore";
+import { VALID_ID } from "@/lib/liveSite";
+import {
+  MAX_PASSWORD,
+  forgetTries,
+  hasPass,
+  lockedPage,
+  mayTry,
+  opens,
+  passCookie,
+  readPage,
+} from "@/lib/siteLock";
+import { arrival, countVisit, type Arrival } from "@/lib/visitStore";
 
 const MISSING = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Page not found</title>
@@ -23,6 +32,30 @@ wrong.</p></div></body></html>`;
  */
 const SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox";
 
+const notFound = () =>
+  new Response(MISSING, {
+    status: 404,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+
+/** Ours rather than somebody's site, so it runs nothing and can only post back here. */
+const askPassword = (how: Arrival, wrong?: string, status = 200) =>
+  new Response(lockedPage(how.from, how.mine, wrong), {
+    // Not a 401: the app asks whether the page answers, and it does.
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex",
+      "content-security-policy":
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'",
+    },
+  });
+
+/** Once the page is on its way, so nobody waits for it or misses out if it fails. */
+const count = (request: Request, id: string, how: Arrival) =>
+  after(() => countVisit(request, id, how).catch((e) => console.error("Visit not counted:", e)));
+
 /**
  * Serves a published site.
  *
@@ -32,28 +65,61 @@ const SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandb
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const notFound = () =>
-    new Response(MISSING, {
-      status: 404,
-      headers: { "content-type": "text/html; charset=utf-8" },
-    });
-
   if (!VALID_ID.test(id)) return notFound();
 
   try {
-    const blob = await get(sitePath(id), { access: "private", useCache: false });
-    if (!blob || blob.statusCode !== 200 || !blob.stream) return notFound();
-    // Once the page is on its way, so nobody waits for it or misses out if it fails.
-    after(() => countVisit(request, id).catch((e) => console.error("Visit not counted:", e)));
-    return new Response(blob.stream, {
+    const page = await readPage(id);
+    if (!page) return notFound();
+    const how = arrival(request);
+    if (page.lock && !hasPass(request, id, page.lock)) return askPassword(how);
+    count(request, id, how);
+    return new Response(page.html, {
       headers: {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
         "content-security-policy": SANDBOX,
+        ...(page.lock && { "x-robots-tag": "noindex" }),
       },
     });
   } catch {
     return notFound();
+  }
+}
+
+/** Somebody typed a password. The right one sends them to the page itself. */
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!VALID_ID.test(id)) return notFound();
+
+  const form = await request.formData().catch(() => null);
+  const said = (name: string) => {
+    const value = form?.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  const how = { from: said("from").slice(0, 100), mine: said("mine") === "1" };
+  try {
+    const page = await readPage(id);
+    if (!page) return notFound();
+    const inside = { location: `/site/${id}`, "cache-control": "no-store" };
+    if (!page.lock) return new Response(null, { status: 303, headers: inside });
+
+    const password = said("password");
+    if (!password) return askPassword(how, "Type the password first.");
+    if (!(await mayTry(request, id))) {
+      return askPassword(how, "That's a lot of guesses. Try again in an hour.", 429);
+    }
+    if (password.length > MAX_PASSWORD || !(await opens(page.lock, password))) {
+      return askPassword(how, "That isn't it. Check it and try again.", 403);
+    }
+    // Here, because the page they're sent to looks like it was opened from this one.
+    count(request, id, how);
+    after(() => forgetTries(request, id).catch(() => {}));
+    return new Response(null, {
+      status: 303,
+      headers: { ...inside, "set-cookie": passCookie(request, id, page.lock) },
+    });
+  } catch {
+    return askPassword(how, "Something went wrong here. Try again in a moment.", 502);
   }
 }

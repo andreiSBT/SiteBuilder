@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { TEMPLATES } from "@/lib/templates";
 import { exportHtml } from "@/lib/render";
 import { timeAgo, type SavedProject } from "@/lib/projects";
@@ -9,9 +9,8 @@ import type { Site } from "@/lib/types";
 import BlockyStarter from "./BlockyStarter";
 import Logo from "./Logo";
 import Pricing from "./Pricing";
+import Thumbnail from "./Thumbnail";
 import { Tip } from "./Tooltip";
-
-const THUMB_WIDTH = 1100; // the width we pretend the page is, before scaling down
 
 /** The templates worth showing off at the top, each a different sort of site. */
 const SHOWN = ["restaurant", "portfolio", "event", "practice"];
@@ -34,6 +33,9 @@ type Props = {
   onOpenSaved: (project: SavedProject) => void;
   onDeleteSaved: (project: SavedProject) => void;
   onDuplicateSaved: (project: SavedProject) => void;
+  /** How many deleted ones could still be got back. */
+  deleted: number;
+  onDeleted: () => void;
   onOpenFile: () => void;
   onSettings: () => void;
   onGetPlan: (plan: PaidPlan, yearly: boolean) => void;
@@ -60,6 +62,8 @@ export default function HomePage({
   onOpenSaved,
   onDeleteSaved,
   onDuplicateSaved,
+  deleted,
+  onDeleted,
   onOpenFile,
   onSettings,
   onGetPlan,
@@ -125,17 +129,22 @@ export default function HomePage({
           </div>
         </section>
 
-        {count > 0 && (
+        {(count > 0 || deleted > 0) && (
           <section className="mx-auto max-w-6xl px-5 pt-14">
             <div className="mb-5 flex items-baseline justify-between gap-4">
               <h2 className="text-2xl font-bold tracking-tight">Your sites</h2>
-              <button
-                onClick={onOpenFile}
-                className="text-sm font-medium text-indigo-700 hover:underline"
-              >
-                Open a file
-              </button>
+              <div className="flex gap-6 text-sm font-medium text-indigo-700">
+                {deleted > 0 && (
+                  <button onClick={onDeleted} className="hover:underline">
+                    Deleted ({deleted})
+                  </button>
+                )}
+                <button onClick={onOpenFile} className="hover:underline">
+                  Open a file
+                </button>
+              </div>
             </div>
+            {count === 0 && <p className="text-[15px] text-slate-500">You have no sites right now.</p>}
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {unsaved && (
                 <SiteCard
@@ -356,44 +365,5 @@ function CardAction({
         {children}
       </button>
     </Tip>
-  );
-}
-
-/**
- * A real render of the page, shrunk down. Scaling a full-width iframe keeps the
- * proportions honest — a thumbnail can never drift from the real site.
- */
-function Thumbnail({ srcDoc, title }: { srcDoc: string; title: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(360 / THUMB_WIDTH);
-
-  // However wide the card came out, the page fills it.
-  useEffect(() => {
-    if (!box.current) return;
-    const watch = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width) setScale(entry.contentRect.width / THUMB_WIDTH);
-    });
-    watch.observe(box.current);
-    return () => watch.disconnect();
-  }, []);
-
-  return (
-    <div ref={box} className="pointer-events-none absolute inset-0">
-      <iframe
-        title={title}
-        srcDoc={srcDoc}
-        sandbox=""
-        tabIndex={-1}
-        aria-hidden="true"
-        scrolling="no"
-        style={{
-          width: THUMB_WIDTH,
-          height: THUMB_WIDTH * 1.3,
-          border: 0,
-          transformOrigin: "top left",
-          transform: `scale(${scale})`,
-        }}
-      />
-    </div>
   );
 }

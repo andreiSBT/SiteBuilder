@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { normalizeUrl } from "@/lib/blocks";
 import { copyText } from "@/lib/clipboard";
-import { createLiveSite, recallKey, removeLiveSite } from "@/lib/liveClient";
+import { createLiveSite, lockLiveSite, recallKey, removeLiveSite } from "@/lib/liveClient";
 import { timeAgo } from "@/lib/projects";
 import { addressOf } from "@/lib/published";
 import { projectSlug } from "@/lib/publishShared";
@@ -59,6 +59,9 @@ export default function PublishDialog({
   onPublished,
   onGone,
   onVisitors,
+  hasPlan,
+  onGetPlan,
+  onLocked,
   onClose,
 }: {
   site: Site;
@@ -66,15 +69,20 @@ export default function PublishDialog({
   warning: string | null;
   /** Changes are waiting for Save, and so is the page. */
   unsaved: boolean;
-  onPublished: (host: string, record: { url: string; repoUrl?: string; id?: string; name?: string }) => void;
+  onPublished: (host: string, record: { url: string; repoUrl?: string; id?: string; name?: string; locked?: boolean }) => void;
   /** Taken down, or not wanted as this site's link any more. */
   onGone: (host: string) => void;
   onVisitors: () => void;
+  hasPlan: boolean;
+  onGetPlan: () => void;
+  /** The page has a password now, or hasn't any more. */
+  onLocked: (locked: boolean) => void;
   onClose: () => void;
 }) {
   const { own, live, main } = addressOf(site);
   /** Set while choosing a link of your own. */
   const [host, setHost] = useState<Host | null>(null);
+  const [locking, setLocking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -104,7 +112,7 @@ export default function PublishDialog({
   const publish = () =>
     run(async () => {
       const made = await createLiveSite(exportHtml(site, { embedProject: true }), site.title, before?.id);
-      onPublished("live", { url: made.url, id: made.id });
+      onPublished("live", { url: made.url, id: made.id, ...(made.locked && { locked: true }) });
       setNote(own ? leftBehind(own) : null);
     }, "Couldn't put it online.");
 
@@ -141,6 +149,25 @@ export default function PublishDialog({
     <p className="mt-4 rounded-md bg-rose-50 px-3 py-2 text-[13px] leading-relaxed text-rose-700">{error}</p>
   );
 
+  if (locking && live?.id) {
+    return (
+      <Modal title="Password" onClose={onClose}>
+        <Password
+          id={live.id}
+          locked={!!live.locked}
+          hasPlan={hasPlan}
+          onGetPlan={onGetPlan}
+          onBack={() => setLocking(false)}
+          onDone={(locked) => {
+            onLocked(locked);
+            setLocking(false);
+            setNote(locked ? null : "The password is off.");
+          }}
+        />
+      </Modal>
+    );
+  }
+
   if (host) {
     return (
       <Modal title="Use your own link" onClose={onClose}>
@@ -166,6 +193,7 @@ export default function PublishDialog({
             <p className="mt-2 text-[13px] leading-relaxed text-slate-600">
               A site has one link, so this replaces{" "}
               <span className="break-all text-slate-900">{bare(live.url)}</span>, which stops working.
+              {live.locked && " The password goes with it, so anyone with the new link can see the site."}
             </p>
           ) : (
             own &&
@@ -204,7 +232,8 @@ export default function PublishDialog({
             {before?.id && recallKey(before.id) ? (
               <>
                 It goes back to the link it had,{" "}
-                <span className="break-all text-slate-900">{bare(before.url)}</span>
+                <span className="break-all text-slate-900">{bare(before.url)}</span>.
+                {before.locked && " Its password went when you took it down, so set one again if you still want it."}
               </>
             ) : (
               "Your site gets a link of its own. The link never changes, and the page keeps up with your edits."
@@ -240,6 +269,7 @@ export default function PublishDialog({
                 : unsaved
                   ? "You have changes that aren't saved. The page gets them when you press Save."
                   : "The page keeps up with your edits by itself."}
+          {!own && live?.locked && " It has a password, which everyone who opens it is asked for."}
           {main.repoUrl && (
             <>
               {" "}
@@ -260,6 +290,18 @@ export default function PublishDialog({
           {!own && canChange && (
             <button onClick={onVisitors} disabled={busy} className={plain}>
               Visitors
+            </button>
+          )}
+          {!own && canChange && (
+            <button
+              onClick={() => {
+                setNote(null);
+                setLocking(true);
+              }}
+              disabled={busy}
+              className={plain}
+            >
+              Password
             </button>
           )}
           <button onClick={() => pick(updatable ?? "vercel")} disabled={busy} className={plain}>
@@ -299,6 +341,98 @@ export default function PublishDialog({
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Asks whoever opens the page for a password, or stops asking. */
+function Password({
+  id,
+  locked,
+  hasPlan,
+  onGetPlan,
+  onBack,
+  onDone,
+}: {
+  id: string;
+  locked: boolean;
+  hasPlan: boolean;
+  onGetPlan: () => void;
+  onBack: () => void;
+  onDone: (locked: boolean) => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const change = async (to: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await lockLiveSite(id, to);
+      onDone(to !== null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't change the password.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="p-5">
+      <p className="text-[13px] leading-relaxed text-slate-600">
+        {locked
+          ? "The page has a password. A new one takes its place, and everyone has to type that instead."
+          : "Only people who know the password can open the page. Send it to them along with the link."}
+        {!hasPlan && " It's part of Plus, which is free for now."}
+      </p>
+      {hasPlan && (
+        <label className="mt-4 block text-[13px] font-medium text-slate-700">
+          {locked ? "New password" : "Password"}
+          {/* Shown as it's typed: it's for passing on, and nobody can look it up later. */}
+          <input
+            value={password}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={100}
+            disabled={busy}
+            onChange={(e) => setPassword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && password.length >= 6 && !busy) change(password);
+            }}
+            className={input}
+          />
+          <span className="mt-1.5 block text-xs font-normal leading-relaxed text-slate-500">
+            At least 6 characters. Write it down: it can&apos;t be shown again, only changed.
+          </span>
+        </label>
+      )}
+      {error && (
+        <p className="mt-4 rounded-md bg-rose-50 px-3 py-2 text-[13px] leading-relaxed text-rose-700">{error}</p>
+      )}
+      <div className="mt-5 flex items-center gap-5">
+        <button onClick={onBack} disabled={busy} className={plain}>
+          Back
+        </button>
+        {locked && (
+          <button
+            onClick={() => change(null)}
+            disabled={busy}
+            className="text-[13px] font-medium text-rose-600 hover:underline disabled:opacity-40"
+          >
+            Take it off
+          </button>
+        )}
+        {hasPlan ? (
+          <button onClick={() => change(password)} disabled={busy || password.length < 6} className={`${strong} ml-auto`}>
+            {busy ? "Saving…" : locked ? "Change it" : "Set password"}
+          </button>
+        ) : (
+          <button onClick={onGetPlan} className={`${strong} ml-auto`}>
+            Get Plus
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 

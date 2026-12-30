@@ -24,6 +24,16 @@ import {
   type SavedProject,
 } from "@/lib/projects";
 import { useDialog, useDialogOpen } from "./Dialogs";
+import {
+  bringBack,
+  forgetDeleted,
+  forgetKept,
+  keepVersion,
+  listDeleted,
+  putAside,
+  tidyKept,
+  type Deleted,
+} from "@/lib/kept";
 import { isBackup, makeBackup, restoreBackup } from "@/lib/backup";
 import { EDIT_HASH, SITE_KEY, readPrefs } from "@/lib/prefs";
 import { useHistory } from "./useHistory";
@@ -54,6 +64,8 @@ import PublishDialog from "./PublishDialog";
 import SettingsDialog from "./SettingsDialog";
 import PlanDialog from "./PlanDialog";
 import VisitorsDialog from "./VisitorsDialog";
+import VersionsDialog from "./VersionsDialog";
+import DeletedDialog from "./DeletedDialog";
 import type { PaidPlan } from "@/lib/plans";
 
 const STORAGE_KEY = SITE_KEY;
@@ -152,6 +164,9 @@ export default function Editor() {
   const [showInbox, setShowInbox] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showVisitors, setShowVisitors] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [deleted, setDeleted] = useState<Deleted[]>([]);
   const prefs = usePrefs();
   const night = site.night === true ? "auto" : site.night;
   useLook(prefs.look);
@@ -295,6 +310,40 @@ export default function Editor() {
     }
   }, [site, loaded, isFirstRun, projectId, prefs.autosave]);
 
+  // ---- how it used to look ----
+
+  /** Which site was last kept on being opened. */
+  const openedProject = useRef<string | null>(null);
+  useEffect(() => {
+    // With auto-save off, what isn't saved isn't a version of it.
+    if (!loaded || isFirstRun || !projectId || changed) return;
+    if (openedProject.current !== projectId) {
+      // As it was found, before anything is done to it.
+      openedProject.current = projectId;
+      keepVersion(projectId, site, true);
+      return;
+    }
+    const timer = window.setTimeout(() => keepVersion(projectId, site), 2000);
+    return () => window.clearTimeout(timer);
+  }, [site, projectId, loaded, isFirstRun, changed]);
+
+  const refreshDeleted = useCallback(async () => setDeleted(await listDeleted()), []);
+  useEffect(() => {
+    tidyKept().then(refreshDeleted);
+  }, [refreshDeleted]);
+
+  const goBackTo = async (version: Site) => {
+    if (projectId) await keepVersion(projectId, site, true);
+    // As with undo: whatever holds the caret would keep its own words.
+    editingInFrame.current = false;
+    rebuildWhenDone.current = false;
+    skipPreviewRebuild.current = false;
+    // The link and the inbox are the site's own, however it looks.
+    setSite((s) => ({ ...version, published: s.published, inbox: s.inbox }));
+    setSelectedId(null);
+    setShowVersions(false);
+  };
+
   // ---- the account ----
 
   /** Something happened to a saved site while syncing. Is it the one open? */
@@ -317,7 +366,10 @@ export default function Editor() {
         const fresh = getProject(change.id);
         // Opening it again loses the caret and the undo history, so not for nothing.
         if (!fresh || sameSite(fresh.site, site)) return;
-        if (!changed) return openSite(fresh.site);
+        if (!changed) {
+          keepVersion(change.id, site, true);
+          return openSite(fresh.site);
+        }
         // Newer in the account, with changes here that were never saved. Those
         // carry on as a site of their own, so saving can't undo the other one.
         openSite({ ...site, title: `${site.title} (from this browser)`, published: undefined, inbox: undefined });
@@ -327,7 +379,11 @@ export default function Editor() {
     },
     [projectId, openSite, site, changed]
   );
-  const refreshSaved = useCallback(() => setSaved(listProjects()), []);
+  const refreshSaved = useCallback(() => {
+    setSaved(listProjects());
+    // A sync can take one off the list, or put one back.
+    refreshDeleted();
+  }, [refreshDeleted]);
   // The list isn't read again for each auto-save, so it's behind when that stops.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => refreshSaved(), [prefs.autosave, refreshSaved]);
@@ -384,6 +440,7 @@ export default function Editor() {
       return;
     }
     const gone = forgetAccount(user.id);
+    await forgetKept(user.id, gone);
     if (projectId && gone.includes(projectId)) {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(CURRENT_KEY);
@@ -686,7 +743,7 @@ export default function Editor() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key !== "z" && key !== "y") return;
-      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || getting) return;
+      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || getting) return;
       // Boxes that aren't part of the site keep the browser's own undo.
       if (e.target instanceof Element && e.target.closest("[data-native-undo]")) return;
       e.preventDefault();
@@ -694,7 +751,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, getting]);
+  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, getting]);
 
   // Escape closes the topmost layer. A dialog handles its own Escape first, so
   // answering one doesn't also close the preview underneath.
@@ -703,6 +760,8 @@ export default function Editor() {
       if (e.key !== "Escape" || dialogOpen) return;
       if (getting) setGetting(null);
       else if (showVisitors) setShowVisitors(false);
+      else if (showVersions) setShowVersions(false);
+      else if (showDeleted) setShowDeleted(false);
       else if (showAccount) setShowAccount(false);
       else if (showInbox) setShowInbox(false);
       else if (showSettings) setShowSettings(false);
@@ -711,7 +770,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, getting, dialogOpen]);
+  }, [showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, getting, dialogOpen]);
 
   /** Apply a change to the page currently being edited. */
   const updateActivePage = useCallback(
@@ -997,6 +1056,9 @@ export default function Editor() {
     }
     setProjectId(id);
     localStorage.setItem(CURRENT_KEY, id);
+    // Somebody pressing Save means this one, however soon after the last.
+    openedProject.current = id;
+    keepVersion(id, site, true);
     refreshSaved();
     sync();
     setSaveState("saved");
@@ -1007,7 +1069,7 @@ export default function Editor() {
   // a key pressed in there is never heard out here. Set up afresh each time, so
   // they always act on what's on screen now.
   const covered =
-    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || !!getting;
+    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || !!getting;
   useEffect(() => {
     const press = (what: unknown) => {
       if (covered) return;
@@ -1135,11 +1197,25 @@ export default function Editor() {
         (addressOf(project.site).live
           ? "The page you put online stays up: to take it down, open the site and press Publish first. "
           : "") +
-        "This can't be undone.",
+        (prefs.plan === "free"
+          ? "It's kept for 30 days, and getting it back is part of Plus."
+          : "You can get it back for 30 days, under Deleted."),
       confirmLabel: "Delete site",
       danger: true,
     });
     if (!ok) return;
+    try {
+      // The list on screen can be older than what's kept.
+      await putAside(getProject(project.id) ?? project);
+    } catch {
+      const anyway = await dialog.confirm({
+        title: "It can't be kept in this browser",
+        message: "So deleting it is for good, and can't be undone.",
+        confirmLabel: "Delete it for good",
+        danger: true,
+      });
+      if (!anyway) return;
+    }
     if (user && project.synced?.user === user.id) {
       try {
         await deleteFromCloud(project.id);
@@ -1159,6 +1235,32 @@ export default function Editor() {
       localStorage.removeItem(CURRENT_KEY);
     }
     refreshSaved();
+  };
+
+  const getBack = async (one: Deleted) => {
+    if (!(await bringBack(one))) {
+      dialog.alert({
+        title: "No room to put it back",
+        message: "This browser's storage is full. Delete a site you don't need first.",
+      });
+      return;
+    }
+    refreshSaved();
+    sync();
+    // Looking at the last one gone from the list is no use to anybody.
+    if (deleted.length === 1) setShowDeleted(false);
+  };
+
+  const forgetForGood = async (one: Deleted) => {
+    const ok = await dialog.confirm({
+      title: `Delete "${one.name}" for good?`,
+      message: "Its older versions go too. This can't be undone.",
+      confirmLabel: "Delete for good",
+      danger: true,
+    });
+    if (!ok) return;
+    await forgetDeleted(one.id).catch(() => {});
+    refreshDeleted();
   };
 
   const copySaved = (project: SavedProject) => {
@@ -1436,6 +1538,8 @@ export default function Editor() {
             onOpenSaved={openSaved}
             onDeleteSaved={removeSaved}
             onDuplicateSaved={copySaved}
+            deleted={deleted.length}
+            onDeleted={() => setShowDeleted(true)}
             onOpenFile={() => fileInput.current?.click()}
             onSettings={() => setShowSettings(true)}
             onGetPlan={(plan, yearly) => setGetting({ plan, yearly })}
@@ -1520,6 +1624,29 @@ export default function Editor() {
           />
         )}
 
+        {showVersions && (
+          <VersionsDialog
+            projectId={projectId}
+            startSlug={activePage?.slug}
+            hasPlan={prefs.plan !== "free"}
+            onGetPlan={() => setGetting({ plan: "plus" })}
+            onSave={saveToApp}
+            onRestore={goBackTo}
+            onClose={() => setShowVersions(false)}
+          />
+        )}
+
+        {showDeleted && (
+          <DeletedDialog
+            deleted={deleted}
+            hasPlan={prefs.plan !== "free"}
+            onGetPlan={() => setGetting({ plan: "plus" })}
+            onBringBack={getBack}
+            onForget={forgetForGood}
+            onClose={() => setShowDeleted(false)}
+          />
+        )}
+
         {getting && (
           <PlanDialog start={getting.plan} startYearly={getting.yearly} onClose={() => setGetting(null)} />
         )}
@@ -1554,6 +1681,15 @@ export default function Editor() {
               setShowPublish(false);
               setShowVisitors(true);
             }}
+            hasPlan={prefs.plan !== "free"}
+            onGetPlan={() => setGetting({ plan: "plus" })}
+            onLocked={(locked) =>
+              setSite((s) =>
+                s.published?.live
+                  ? { ...s, published: { ...s.published, live: { ...s.published.live, locked: locked || undefined } } }
+                  : s
+              )
+            }
             unsaved={!prefs.autosave && (!projectId || changed)}
             onClose={() => setShowPublish(false)}
           />
@@ -1659,6 +1795,7 @@ export default function Editor() {
                 ...(user
                   ? [{ label: "Messages", badge: unreadHere, onClick: () => setShowInbox(true) }]
                   : []),
+                { label: "Older versions", onClick: () => setShowVersions(true) },
                 { label: "Visitors", onClick: () => setShowVisitors(true) },
                 { label: "Settings", onClick: () => setShowSettings(true) },
                 ...(account.status === "asking"
