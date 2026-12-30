@@ -84,6 +84,7 @@ const NAMES: [BlockType, string][] = [
   ["hero", "hero|banner|top section|intro"],
   ["footer", "footer|small print"],
   ["video", "videos?|youtube video"],
+  ["split", "(?:picture|photo|image) (?:and|with|next to|beside) (?:words|text)|(?:words|text) (?:and|with|next to|beside) (?:a )?(?:picture|photo|image)"],
   ["image", "image|picture|photo"],
   ["spacer", "spacer|divider|gap|line|space"],
   ["button", "buttons?"],

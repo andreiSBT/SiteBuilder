@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BACK_KEYS } from "./bands";
 import { BLOCK_ORDER, BLOCKS, BOX_KEYS, DEFAULT_THEME, FONT_OPTIONS, boxKey, cleanTheme, newBlock } from "./blocks";
 import { richToText, sanitizeRich } from "./sanitize";
 import { newId, newPage } from "./site";
@@ -12,7 +13,7 @@ import type { Block, BlockType, Field, Page, Site, Theme } from "./types";
  * simply left out, which is far more forgiving than a strict union.
  */
 const AiBlock = z.object({
-  type: z.enum(["hero", "heading", "text", "image", "button", "features", "gallery", "prices", "faq", "video", "form", "spacer", "footer"]),
+  type: z.enum(["hero", "heading", "text", "image", "split", "button", "features", "gallery", "prices", "faq", "video", "form", "spacer", "footer"]),
   /** Hero: the big line. */
   heading: z.string().optional(),
   /** Hero: the sentence under it. */
@@ -185,6 +186,12 @@ export function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
     case "footer":
       plain("text", item.text);
       break;
+    case "split":
+      rich("heading", item.heading ?? item.title);
+      rich("text", item.text);
+      plain("buttonText", item.buttonText);
+      plain("alt", item.alt);
+      break;
     case "image":
       plain("alt", item.alt);
       plain("caption", item.caption);
@@ -302,7 +309,7 @@ const USUAL: Partial<Record<BlockType, number>> = { hero: 56, heading: 30, text:
 export function catalogue(looks: (type: BlockType) => boolean): string {
   return BLOCK_ORDER.map((type) => {
     const choices = looks(type)
-      ? lookFields(type).map((f) =>
+      ? lookFields(type).filter((f) => !BACK_KEYS.has(f.key)).map((f) =>
           f.type === "select"
             ? `${f.key} ${f.options.map((o) => o.value).join("|")}`
             : f.type === "number"
@@ -318,7 +325,10 @@ export function catalogue(looks: (type: BlockType) => boolean): string {
   }).join("\n");
 }
 
-export const FONTS = `${FONT_OPTIONS.map((o) => o.value).join("|")}; impact, brush and comic only for headings`;
+/** Said once: every block has these, and a list of them for each would cost more than the page. */
+export const BACKS = `look on any block, what's behind it from one side of the screen to the other: back none|soft (a tint)|accent|swap (the theme's colours turned over)|own (with backColor #rrggbb)|same (carries on from the block above). Words and buttons change colour to suit`;
+
+export const FONTS = `${FONT_OPTIONS.map((o) => o.value).join("|")}; impact, brush, comic, bebas and caveat only for headings`;
 
 /** Which fields hold a block's words, and when it's the right one to reach for. */
 const WORDS: Record<BlockType, string> = {
@@ -326,6 +336,7 @@ const WORDS: Record<BlockType, string> = {
   heading: "section title. text",
   text: "text; blank line = new paragraph",
   image: "a stand-in picture the person swaps. alt, caption",
+  split: "stand-in picture beside words. heading, text, buttonText (leave out for none), alt",
   button: "text",
   features: "cards in a row, 2, 3, 4 or 6. title, cards [{icon: one emoji, title, body}]",
   gallery: "stand-in pictures. title",
@@ -343,6 +354,7 @@ export const SYSTEM_PROMPT = `You are Blocky, the friendly helper in Sitebuilder
 
 Blocks and their words:
 ${catalogue((type) => ["hero", "features", "gallery", "heading", "text"].includes(type))}
+${BACKS}
 theme: bg, text, muted (#rrggbb; for a dark page set all three), headingFont, radius 0-28, spacing 8-80, maxWidth 520-1100
 fonts: ${FONTS}
 
@@ -351,7 +363,7 @@ Answer with only JSON:
 
 Leave sizes out: they suit the page as they come. Cards, gallery and form blocks have a title of their own, so no heading before one.
 Only if they ask for more pages, or name some: "pages":[{"name":"Menu","blocks":[…]}] for the ones after the first, 3-6 blocks each, starting with a heading. The menu between them makes itself. A button goes to one with #its-name-in-lower-case.
-5-9 blocks, hero first, footer last, in a shape that suits the subject: a restaurant wants its menu, a wedding the plan for the day. Choose colours, fonts, corners and looks together, so it feels like one design. Use image or gallery only if pictures are the whole point: the stand-ins are random landscapes.
+5-9 blocks, hero first, footer last, in a shape that suits the subject: a restaurant wants its menu, a wedding the plan for the day. Choose colours, fonts, corners and looks together, so it feels like one design. Give one or two sections a back, never all of them. Use image, split or gallery only if pictures are the whole point: the stand-ins are random landscapes.
 
 ${WRITING}`;
 

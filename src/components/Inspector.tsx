@@ -116,7 +116,7 @@ function FieldInput({
       return (
         <div>
           {label}
-          <ColorPicker value={String(value ?? "#000000")} onChange={onChange} />
+          <ColorPicker value={String(value ?? field.usual ?? "#000000")} onChange={onChange} />
         </div>
       );
 

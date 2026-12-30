@@ -1,4 +1,4 @@
-import { FONT_STACKS } from "./blocks";
+import { FONT_STACKS, WEB_FONTS, webFontUrl } from "./blocks";
 
 /**
  * The editing engine, injected into the editor's preview frame.
@@ -14,6 +14,7 @@ export function inlineEditorScript(): string {
   return `<script>
 (function () {
   var STACKS = ${JSON.stringify(FONT_STACKS)};
+  var FROM_WEB = ${JSON.stringify(Object.fromEntries(Object.keys(WEB_FONTS).map((key) => [key, webFontUrl([key])])))};
 
   Array.prototype.forEach.call(document.querySelectorAll("[data-edit]"), function (el) {
     el.setAttribute("contenteditable", "true");
@@ -366,6 +367,16 @@ export function inlineEditorScript(): string {
     reselect(range);
   }
 
+  /** This page only asked for the fonts it had, and it isn't rebuilt for a change made in it. */
+  function fetchFont(key) {
+    if (!FROM_WEB[key]) return;
+    var link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = FROM_WEB[key];
+    document.head.appendChild(link);
+    delete FROM_WEB[key];
+  }
+
   // ---- commands from the app ----
 
   window.addEventListener("message", function (e) {
@@ -424,6 +435,7 @@ export function inlineEditorScript(): string {
       document.execCommand("styleWithCSS", false, "false");
       document.execCommand(data.value, false, null);
     } else if (data.cmd === "font") {
+      fetchFont(data.value);
       if (data.value) wrapStyle(field, { fontFamily: STACKS[data.value] });
       else clearStyle(field, "font-family");
     } else if (data.cmd === "size") {

@@ -1,3 +1,4 @@
+import { BACK_FIELDS } from "./bands";
 import { richToHtml } from "./sanitize";
 import type { BlockDef, BlockProps, BlockType, Field, RenderOpts, Theme } from "./types";
 
@@ -298,6 +299,16 @@ export function btnClass(p: BlockProps): string {
   );
 }
 
+const EDGE_FIELD: Field = {
+  key: "edge",
+  label: "How far it goes",
+  type: "select",
+  options: [
+    { value: "no", label: "As wide as the page" },
+    { value: "yes", label: "To the edges of the screen" },
+  ],
+};
+
 export const BLOCKS: Record<BlockType, BlockDef> = {
   hero: {
     type: "hero",
@@ -468,6 +479,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
         ],
       },
       { key: "tall", label: "How tall (% of its width)", type: "number", min: 10, max: 300, step: 1, usual: PICTURE_SIZE.tall.usual, when: { key: "shape", is: "own" } },
+      EDGE_FIELD,
       { key: "width", label: "How wide (% of the page)", type: "number", min: 10, max: 100, step: 1 },
       ALIGN_FIELD,
       {
@@ -505,6 +517,15 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       const ratio = shape === "own" ? `100/${pictureNumber(p.tall, "tall")}` : RATIOS[shape];
       const crop = shape === "original" ? "" : `aspect-ratio:${ratio};object-fit:cover;height:100%;`;
       const look = crop + pictureFrame(p);
+      // Nothing to drag on one that's as wide as the screen, so it isn't marked for it.
+      if (p.edge === "yes") {
+        return `<section class="block block--edge">
+      <figure class="figure figure--edge">
+        <img src="${escUrl(p.src)}" alt="${esc(p.alt)}" loading="lazy"${look ? ` style="${look}"` : ""}>
+        ${p.caption ? `<figcaption${edit(o, "caption", "plain")}>${esc(p.caption)}</figcaption>` : ""}
+      </figure>
+    </section>`;
+      }
       const width = pictureNumber(p.width, "width");
       const align = choice(p.align, ["left", "center", "right"], "center");
       // Narrower than the page? Then it needs to be told which side to sit on.
@@ -517,6 +538,77 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
         <img src="${escUrl(p.src)}" alt="${esc(p.alt)}" loading="lazy"${look ? ` style="${look}"` : ""}>
         ${p.caption ? `<figcaption${edit(o, "caption", "plain")}>${esc(p.caption)}</figcaption>` : ""}
       </figure>
+    </section>`;
+    },
+  },
+
+  split: {
+    type: "split",
+    name: "Picture and words",
+    icon: "◧",
+    description: "A picture on one side, words on the other",
+    fields: [
+      { key: "src", label: "Picture", type: "image" },
+      { key: "alt", label: "Description (for screen readers)", type: "text" },
+      { key: "heading", label: "Heading", type: "rich" },
+      { key: "text", label: "Text", type: "rich" },
+      { key: "buttonText", label: "Button text (empty for none)", type: "text" },
+      { key: "buttonLink", label: "Button goes to", type: "pagelink" },
+      {
+        key: "side",
+        label: "Picture on the",
+        type: "select",
+        options: [
+          { value: "left", label: "Left" },
+          { value: "right", label: "Right" },
+        ],
+      },
+      { key: "share", label: "How much the picture takes (%)", type: "number", min: 30, max: 70, step: 5 },
+      EDGE_FIELD,
+      {
+        key: "shape",
+        label: "Shape",
+        type: "select",
+        options: [
+          { value: "photo", label: "Photo (4:3)" },
+          { value: "square", label: "Square" },
+          { value: "tall", label: "Tall (3:4)" },
+          { value: "wide", label: "Wide (16:9)" },
+        ],
+        when: { key: "edge", is: "no" },
+      },
+    ],
+    defaults: () => ({
+      src: "https://picsum.photos/id/1051/1200/900",
+      alt: "",
+      heading: "Say one thing here",
+      text: "And a little more about it here, next to a picture that shows it.",
+      buttonText: "",
+      buttonLink: "",
+      side: "left",
+      share: 50,
+      edge: "no",
+      shape: "photo",
+    }),
+    toHtml: (p, _theme, o) => {
+      const n = Number(p.share ?? NaN);
+      const share = Number.isFinite(n) ? Math.min(70, Math.max(30, n)) : 50;
+      const edge = p.edge === "yes";
+      const shape = choice(p.shape, ["photo", "square", "tall", "wide"], "photo");
+      const button = p.buttonText
+        ? `\n        <a class="btn" href="${escUrl(p.buttonLink || "#")}"${edit(o, "buttonText", "plain")}>${esc(p.buttonText)}</a>`
+        : "";
+      // The picture always comes first in the page, so a phone shows it above its words.
+      return `<section class="block split split--${choice(p.side, ["left", "right"], "left")}${edge ? " split--edge" : ""}" style="--pic:${share}fr;--words:${100 - share}fr;--part:${(100 - share) / 100}">
+      <figure class="split__pic">${
+        p.src
+          ? `<img src="${escUrl(p.src)}" alt="${esc(p.alt)}" loading="lazy"${edge ? "" : ` style="aspect-ratio:${RATIOS[shape]}"`}>`
+          : o?.edit ? `<div class="gallery__empty" style="aspect-ratio:${RATIOS[shape]}">No picture yet</div>` : ""
+      }</figure>
+      <div class="split__words">
+        ${p.heading || o?.edit ? `<h2${edit(o, "heading")} data-placeholder="Add a heading…">${richToHtml(p.heading)}</h2>` : ""}
+        ${p.text || o?.edit ? `<div class="prose"${edit(o, "text")} data-placeholder="Add some words…">${richToHtml(p.text, { paragraphs: true })}</div>` : ""}${button}
+      </div>
     </section>`;
     },
   },
@@ -676,6 +768,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
         itemFields: [
           { key: "src", label: "Picture", type: "image" },
           { key: "alt", label: "Description (for screen readers)", type: "text" },
+          { key: "caption", label: "Caption", type: "rich" },
         ],
         newItem: () => ({ src: "", alt: "" }),
       },
@@ -699,7 +792,17 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
           { value: "tall", label: "Tall (3:4)" },
         ],
       },
+      {
+        key: "captions",
+        label: "Where captions go",
+        type: "select",
+        options: [
+          { value: "under", label: "Under each picture" },
+          { value: "over", label: "On the picture" },
+        ],
+      },
       { key: "gap", label: "Space between (px)", type: "number", min: 0, max: 48, step: 4 },
+      EDGE_FIELD,
     ],
     defaults: () => ({
       title: "",
@@ -718,16 +821,21 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       const gap = Number.isFinite(g) ? Math.min(48, Math.max(0, g)) : 12;
       const pictures = listOf(p.items)
         // One without a picture yet is only worth showing to whoever's adding it.
-        .filter((item) => item.src || o?.edit)
-        .map((item) =>
-          item.src
+        .map((item, i) => ({ item, i }))
+        .filter(({ item }) => item.src || o?.edit)
+        .map(({ item, i }) => {
+          const picture = item.src
             ? `<img src="${escUrl(item.src)}" alt="${esc(item.alt)}" loading="lazy" style="aspect-ratio:${RATIOS[shape]}">`
-            : `<div class="gallery__empty" style="aspect-ratio:${RATIOS[shape]}">No picture yet</div>`
-        )
+            : `<div class="gallery__empty" style="aspect-ratio:${RATIOS[shape]}">No picture yet</div>`;
+          return item.caption
+            ? `<figure class="gallery__item">${picture}<figcaption${edit(o, `items.${i}.caption`)}>${richToHtml(item.caption)}</figcaption></figure>`
+            : picture;
+        })
         .join("\n        ");
-      return `<section class="block">
+      const edge = p.edge === "yes";
+      return `<section class="block${edge && !p.title ? " block--edge" : ""}">
       ${titleHtml(p, o)}
-      <div class="gallery gallery--${columns}" style="gap:${gap}px">
+      <div class="gallery gallery--${columns}${edge ? " gallery--edge" : ""}${p.captions === "over" ? " gallery--over" : ""}" style="gap:${gap}px">
         ${pictures}
       </div>
     </section>`;
@@ -1019,11 +1127,15 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
   },
 };
 
+// Any block can have something behind it, so it isn't written out fourteen times.
+for (const def of Object.values(BLOCKS)) def.fields.push(...BACK_FIELDS);
+
 export const BLOCK_ORDER: BlockType[] = [
   "hero",
   "heading",
   "text",
   "image",
+  "split",
   "button",
   "features",
   "gallery",
@@ -1103,7 +1215,38 @@ export const FONT_STACKS: Record<string, string> = {
   impact: "Impact, Haettenschweiler, 'Arial Narrow Bold', sans-serif",
   comic: "'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', cursive",
   brush: "'Brush Script MT', 'Snell Roundhand', cursive",
+  jost: "Jost, Futura, 'Century Gothic', sans-serif",
+  familjen: "'Familjen Grotesk', 'Helvetica Neue', Arial, sans-serif",
+  dmsans: "'DM Sans', 'Helvetica Neue', Arial, sans-serif",
+  space: "'Space Grotesk', 'Helvetica Neue', Arial, sans-serif",
+  playfair: "'Playfair Display', Georgia, serif",
+  lora: "Lora, Georgia, serif",
+  fraunces: "Fraunces, Georgia, serif",
+  bebas: "'Bebas Neue', Impact, sans-serif",
+  caveat: "Caveat, 'Bradley Hand', cursive",
 };
+
+/**
+ * The ones that come over the web, so they look the same on every device. The rest
+ * are whatever the visitor already has: Futura is only Futura on a Mac.
+ *
+ * They come from Bunny Fonts, which keeps no record of who asks. Google's would be
+ * told about every visitor to every site. Only the ones a site uses are asked for.
+ */
+export const WEB_FONTS: Record<string, string> = {
+  jost: "jost:400,600,700",
+  familjen: "familjen-grotesk:400,600,700",
+  dmsans: "dm-sans:400,600,700",
+  space: "space-grotesk:400,600,700",
+  playfair: "playfair-display:400,600,700",
+  lora: "lora:400,600,700",
+  fraunces: "fraunces:400,600,700",
+  bebas: "bebas-neue:400",
+  caveat: "caveat:400,600,700",
+};
+
+export const webFontUrl = (keys: string[]) =>
+  `https://fonts.bunny.net/css?family=${keys.map((key) => WEB_FONTS[key]).join("|")}&display=swap`;
 
 /** Shown in both the theme picker and the rich text toolbar. */
 export const FONT_OPTIONS = [
@@ -1121,6 +1264,15 @@ export const FONT_OPTIONS = [
   { value: "impact", label: "Impact" },
   { value: "comic", label: "Comic" },
   { value: "brush", label: "Brush Script" },
+  { value: "jost", label: "Jost" },
+  { value: "familjen", label: "Familjen Grotesk" },
+  { value: "dmsans", label: "DM Sans" },
+  { value: "space", label: "Space Grotesk" },
+  { value: "playfair", label: "Playfair Display" },
+  { value: "lora", label: "Lora" },
+  { value: "fraunces", label: "Fraunces" },
+  { value: "bebas", label: "Bebas Neue" },
+  { value: "caveat", label: "Caveat" },
 ];
 
 /** What a block is, including one from a newer version than this. */

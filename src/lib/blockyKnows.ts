@@ -30,10 +30,6 @@ export const CANNOT: { ask: RegExp; say: string }[] = [
     say: "There's no mailing list here. A contact form is the nearest thing: say in its heading that people can write to join, and their addresses turn up under Messages.",
   },
   {
-    ask: /\b((?:words|text|writing|title|name) (?:\w+ ){0,3}(?:on top of|over|on) (?:\w+ ){0,2}(?:picture|photo|it)|(?:picture|photo) (?:\w+ ){0,3}(?:behind|as the background)|background (?:picture|photo|image)|(?:picture|photo) on one side)\b/i,
-    say: "Words and pictures sit one above the other here, not on top of each other or side by side. I can make the top fill the screen and put a big picture right under it.",
-  },
-  {
     ask: /\b(cart|checkout|basket|(?:can|could|want to|to) (?:i |we |you )?sell|vouchers?|sell (?:\w+ ){0,4}online|(?:take|pay|paying|payments?|order(?:ing)?|orders) (?:\w+ ){0,4}(?:online|card|website|site|paypal|apple pay)|online (?:shop|store|orders?|ordering|payments?)|delivery app|deposits?)\b/i,
     say: "There's no shopping cart or online payment here. The nearest thing is a price list, with a button that goes to a shop or payment page you have somewhere else, or a contact form for orders.",
   },
@@ -124,6 +120,18 @@ export const KNOWS: { ask: RegExp; say: string; open?: Window }[] = [
 
 /** Matched only against questions that nothing above answered. */
 KNOWS.unshift(
+  {
+    ask: /\b((?:words|text|writing|title|name) (?:\w+ ){0,3}(?:on top of|over|on) (?:\w+ ){0,2}(?:picture|photo|it)|(?:picture|photo) (?:\w+ ){0,3}(?:behind|as the background)|background (?:picture|photo|image))\b/i,
+    say: "Click the block with the words, and near the end of the Block tab set “Behind this block” to a picture. The block under it can share it: choose “Same as the block above”.",
+  },
+  {
+    ask: /\b((?:picture|photo|image) (?:\w+ ){0,3}(?:on one side|beside|next to)|side by side)\b/i,
+    say: "Add the “Picture and words” block. It puts them side by side, and one above the other on a phone. The Block tab says which side the picture is on.",
+  },
+  {
+    ask: /\b((?:section|block|part|stripe|band) (?:\w+ ){0,3}(?:background|colou?r)|background (?:\w+ ){0,3}(?:section|block|part))\b/i,
+    say: "Click the block, and near the end of the Block tab choose what's behind it: a colour or a picture, right across the screen.",
+  },
   {
     ask: /\b(?:(?:resize|size of|bigger|smaller|crop|taller|shorter|wider) (?:\w+ ){0,3}(?:pictures?|images?|photos?)|(?:pictures?|images?|photos?) (?:\w+ ){0,3}(?:size|bigger|smaller|taller|shorter|wider))\b/i,
     say: "Click the picture, then drag one of its bottom corners to make it bigger or smaller, or its bottom edge to make it taller or shorter. The Block tab has a frame for it too.",

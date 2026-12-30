@@ -13,7 +13,7 @@ import Thumbnail from "./Thumbnail";
 import { Tip } from "./Tooltip";
 
 /** The templates worth showing off at the top, each a different sort of site. */
-const SHOWN = ["restaurant", "portfolio", "event", "practice"];
+const SHOWN = ["stay", "restaurant", "portfolio", "event", "practice"];
 
 const FACTS = [
   ["Type straight on the page", "Click any words and change them. What you see is the site itself, not a form about it."],

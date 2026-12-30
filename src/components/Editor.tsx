@@ -137,8 +137,8 @@ function setByPath(props: Block["props"], path: string, value: unknown): Block["
   return { ...props, [key]: list };
 }
 
-/** The picture a new image block comes with. */
-const STAND_IN = BLOCKS.image.defaults().src;
+/** The pictures new blocks come with. */
+const STAND_INS = [BLOCKS.image.defaults().src, BLOCKS.split.defaults().src];
 
 export default function Editor() {
   const { site, setSite, followSite, openSite, opened, undoTo, redoTo, stepBack, stepForward } = useHistory(emptySite);
@@ -607,7 +607,7 @@ export default function Editor() {
             if (page.id !== pageId) return page;
             const at = page.blocks.findIndex((b) => b.id === blockId);
             const next = [...page.blocks];
-            if (next[at]?.type === "image" && !alwaysNew) {
+            if ((next[at]?.type === "image" || next[at]?.type === "split") && !alwaysNew) {
               next[at] = { ...next[at], props: { ...next[at].props, src } };
             } else {
               next.splice(at === -1 ? next.length : at + 1, 0, fresh);
@@ -1186,7 +1186,7 @@ export default function Editor() {
       const at = blockId ?? selectedId;
       const there = activePage?.blocks.find((b) => b.id === at);
       // Only a stand-in gives way: two pasted one after the other are two pictures.
-      const waiting = there?.type === "image" && (!there.props.src || there.props.src === STAND_IN);
+      const waiting = (there?.type === "image" || there?.type === "split") && (!there.props.src || STAND_INS.includes(there.props.src));
       addPicture(picture, at, !waiting);
     };
     const onPaste = (e: ClipboardEvent) => {

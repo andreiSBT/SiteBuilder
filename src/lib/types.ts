@@ -3,6 +3,7 @@ export type BlockType =
   | "heading"
   | "text"
   | "image"
+  | "split"
   | "button"
   | "features"
   | "gallery"
@@ -104,7 +105,8 @@ export type Site = {
 export type Field = FieldKind & { when?: { key: string; is: string } };
 
 type FieldKind =
-  | { key: string; label: string; type: "text" | "textarea" | "color" | "link" }
+  | { key: string; label: string; type: "text" | "textarea" | "link" }
+  | { key: string; label: string; type: "color"; /** Shown when it was never set. */ usual?: string }
   // A picture: uploaded, or an address typed by hand.
   | { key: string; label: string; type: "image" }
   // Text that can carry inline formatting: bold, colour, size, font.

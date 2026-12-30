@@ -1,4 +1,5 @@
-import { BLOCKS, FONT_STACKS, cleanTheme, esc, normalizeUrl } from "./blocks";
+import { BAND_CSS, EDGE_CSS, bandOf } from "./bands";
+import { BLOCKS, FONT_STACKS, WEB_FONTS, cleanTheme, esc, escUrl, normalizeUrl, webFontUrl } from "./blocks";
 import { boxHandlesScript } from "./boxHandles";
 import { pictureHandlesScript } from "./pictureHandles";
 import { blockDragScript } from "./dragBlocks";
@@ -375,7 +376,76 @@ body:has(.page:not([hidden]) .site-footer--bottom) .page:not([hidden]) { flex: 1
   .grid--2, .grid--3, .grid--4 { grid-template-columns: 1fr; }
   .gallery--3 { grid-template-columns: repeat(2, 1fr); }
   .nav-inner { padding: 10px 16px; gap: 12px; }
+}${extraCss(site)}`;
+}
+
+/** Rules for what only some sites have. The rest come out as they always did. */
+function extraCss(site: Site): string {
+  const blocks = site.pages.flatMap((page) => page.blocks);
+  const some = (test: (block: Site["pages"][number]["blocks"][number]) => boolean) => blocks.some(test);
+  const banded = some((b) => !!b.props.back && b.props.back !== "none");
+  const edged = some((b) => b.props.edge === "yes");
+  return [
+    banded || edged ? EDGE_CSS : "",
+    edged ? WIDE_CSS : "",
+    some((b) => b.type === "split") ? SPLIT_CSS : "",
+    some((b) => b.type === "gallery") && /"caption":"[^"]/.test(JSON.stringify(blocks)) ? CAPTION_CSS : "",
+    banded ? BAND_CSS : "",
+  ].join("");
+}
+
+const WIDE_CSS = `
+.block--edge { padding-block: 0; }
+/* It has no air of its own, so a heading over it would be sitting on it. The second is in the editor. */
+.block--heading + .block--edge, .sb-pick:has(> .block--heading) + .sb-pick > .block--edge { margin-top: 28px; }
+.figure--edge, .gallery--edge { margin-inline: calc(50% - 50vw); }
+.gallery--edge img { border-radius: 0; }`;
+
+const CAPTION_CSS = `
+.gallery__item { position: relative; margin: 0; }
+.gallery__item figcaption { text-align: left; }
+.gallery__item figcaption p { margin: 0; }
+.gallery--over figcaption { position: absolute; inset: auto 0 0; margin: 0; padding: 72px 20px 18px; color: #fff; font-size: 15px; line-height: 1.4; background: linear-gradient(transparent, rgb(0 0 0 / 0.78)); border-radius: 0 0 var(--radius) var(--radius); }
+.gallery--over.gallery--edge figcaption { border-radius: 0; }
+@media (max-width: 600px) {
+  /* Two to a row leaves no room for words on them. */
+  .gallery--over:has(figcaption) { grid-template-columns: 1fr; }
+  .gallery--over:has(figcaption) img { aspect-ratio: 4 / 3 !important; }
 }`;
+
+const SPLIT_CSS = `
+.split { display: grid; align-items: center; gap: clamp(24px, 5vw, 64px); grid-template-columns: minmax(0, var(--pic)) minmax(0, var(--words)); }
+.split--right { grid-template-columns: minmax(0, var(--words)) minmax(0, var(--pic)); }
+.split--right .split__pic { order: 1; }
+.split__pic { margin: 0; }
+.split__pic img { display: block; width: 100%; object-fit: cover; border-radius: var(--radius); }
+.split__words h2 { font-size: clamp(28px, 4vw, 46px); }
+/* The words keep to the page's column, and the picture has everything beyond it. */
+.split--edge { --side: calc((min(var(--width), 100vw) - 48px) * var(--part) - 32px); padding-block: 0; align-items: stretch; gap: 64px; }
+.split--edge.split--left { margin-left: calc(50% - 50vw); grid-template-columns: minmax(0, 1fr) var(--side); }
+.split--edge.split--right { margin-right: calc(50% - 50vw); grid-template-columns: var(--side) minmax(0, 1fr); }
+.split--edge .split__pic { position: relative; min-height: clamp(380px, 46vw, 680px); }
+.split--edge .split__pic img { position: absolute; inset: 0; height: 100%; border-radius: 0; }
+.split--edge .split__words { align-self: center; padding-block: var(--pad); }
+@media (max-width: 760px) {
+  .split.split { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .split .split__pic { order: 0; }
+  .split--edge.split--edge { margin-inline: 0; gap: 0; }
+  .split--edge .split__pic { margin-inline: calc(50% - 50vw); min-height: 72vw; }
+}`;
+
+/**
+ * The web fonts a site uses, in its theme or on a few words of its own.
+ * In the head, and only there when there are some.
+ */
+function fontTags(site: Site): string {
+  const theme = cleanTheme(site.theme);
+  const words = JSON.stringify(site.pages);
+  const used = Object.keys(WEB_FONTS).filter((key) => {
+    const name = FONT_STACKS[key].split(",")[0].replace(/'/g, "");
+    return theme.font === key || theme.headingFont === key || new RegExp(`font-family:\\s*(?:'|&quot;|\\\\")?${name}\\b`, "i").test(words);
+  });
+  return used.length ? `<link rel="stylesheet" href="${esc(webFontUrl(used))}">\n` : "";
 }
 
 /** Send links that leave the site to a tab of their own. */
@@ -384,17 +454,51 @@ const inNewTabs = (html: string) =>
 
 /** The blocks of one page. */
 function pageBlocks(page: Page, site: Site, withIds: boolean): string {
-  return page.blocks
+  const theme = cleanTheme(site.theme);
+  const drawn = page.blocks
+    // One from a newer version than this: not drawn, but not lost either.
+    .filter((block) => Object.hasOwn(BLOCKS, block.type))
     .map((block) => {
-      // One from a newer version than this: not drawn, but not lost either.
-      if (!Object.hasOwn(BLOCKS, block.type)) return "";
       const def = BLOCKS[block.type];
       const html = def.toHtml(block.props, site.theme, { edit: withIds });
       if (!withIds) return `      ${html}`;
       // The editor needs to know which element is which block, so it can be clicked.
       return `      <div data-block-id="${esc(block.id)}" class="sb-pick">${html}</div>`;
-    })
-    .join("\n");
+    });
+
+  // Blocks that share what's behind them share one band, or a picture would
+  // start again behind each of them.
+  const out: string[] = [];
+  let band: { open: string; close: string; inside: string[] } | null = null;
+  const finish = () => {
+    if (band) out.push(`${band.open}\n${band.inside.join("\n")}\n${band.close}`);
+    band = null;
+  };
+  page.blocks
+    .filter((block) => Object.hasOwn(BLOCKS, block.type))
+    .forEach((block, i, all) => {
+      const back = bandOf(block.props, theme);
+      if (back !== "same") {
+        finish();
+        if (back) {
+          const alone = all[i + 1]?.props.back !== "same";
+          const flush = alone && block.props.edge === "yes" && !block.props.title;
+          const cls = `band band--${back.kind}${back.kind === "soft" ? "" : " band--set"}${flush ? " band--flush" : ""}`;
+          const src = back.photo && normalizeUrl(back.photo.src);
+          // An <img> and not a CSS background: an address can't break out of it, and
+          // the first one on a page is what a visitor is waiting to see.
+          const picture = src
+            ? `\n<img class="band__photo" src="${escUrl(src)}" alt=""${i ? ' loading="lazy"' : ""} style="object-position:50% ${back.photo!.place}">`
+            : "";
+          const shade = back.photo ? `;--shade:${back.photo.shade}` : "";
+          band = { open: `      <div class="${cls}" style="${esc(back.style + shade)}">${picture}`, close: "      </div>", inside: [] };
+        }
+      }
+      // "Same as above" with nothing above it is just the page.
+      (band?.inside ?? out).push(drawn[i]);
+    });
+  finish();
+  return out.join("\n");
 }
 
 export const LOGO_HEIGHT = 40;
@@ -548,8 +652,9 @@ function shorten(text: string, max = 160): string {
  */
 function aboutTags(site: Site): string {
   const description = shorten(site.description?.trim() || firstWords(site));
-  const firstPicture = site.pages[0]?.blocks.find((b) => b.type === "image" && b.props.src);
-  const image = normalizeUrl(site.shareImage?.trim() || firstPicture?.props.src);
+  const pictureOf = ({ type, props }: Page["blocks"][number]) =>
+    (props.back === "photo" && props.backPhoto) || ((type === "image" || type === "split") && props.src) || "";
+  const image = normalizeUrl(site.shareImage?.trim() || site.pages[0]?.blocks.map(pictureOf).find(Boolean));
   const tags = [
     ...(site.unlisted ? [`<meta name="robots" content="noindex">`] : []),
     `<meta property="og:type" content="website">`,
@@ -720,7 +825,7 @@ ${pageBlocks(page, site, false)}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(site.title)}</title>
 ${aboutTags(site)}
-<style>
+${fontTags(site)}<style>
 ${siteCss(site)}${
     // Not on the home page's little pictures, which show what you made.
     night && (interactive || night === "always") ? nightCss(night) : ""
@@ -762,7 +867,7 @@ export function previewHtml(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(site.title)}</title>
-<style>
+${fontTags(site)}<style>
 ${siteCss(site)}${night === "always" ? nightCss(night) : ""}${night === "button" ? LOOK_BUTTON_CSS : ""}
 /* The rounding is for the outlines, which follow it. A block has no background of its own. */
 .sb-pick { position: relative; border-radius: 8px; }
@@ -959,8 +1064,19 @@ ${inlineEditorScript()}${dropPicturesScript()}${blockDragScript()}${boxHandlesSc
     }
   });
 
-  // Drawn, scrolled and listening: the app can take the old frame away.
-  parent.postMessage({ type: "sb:ready" }, "*");
+  // Drawn, scrolled and listening: the app can take the old frame away. Web fonts
+  // are waited for, but not for long, or every change would flash in another font.
+  var said = false;
+  function ready() {
+    if (said) return;
+    said = true;
+    parent.postMessage({ type: "sb:ready" }, "*");
+  }
+  if (document.querySelector('link[rel="stylesheet"]')) {
+    document.body.getBoundingClientRect();
+    document.fonts.ready.then(ready);
+    setTimeout(ready, 700);
+  } else ready();
 })();
 </script>
 </body>

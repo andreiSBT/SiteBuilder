@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_BLOCKS, MAX_NEW, MAX_PAGES, blockFrom, catalogue, FONTS, freshBlock, jsonIn, siteToAiPage, themeFrom, toWords, WRITING, type AiItem, type AiPage } from "./aiPage";
+import { BACKS, MAX_BLOCKS, MAX_NEW, MAX_PAGES, blockFrom, catalogue, FONTS, freshBlock, jsonIn, siteToAiPage, themeFrom, toWords, WRITING, type AiItem, type AiPage } from "./aiPage";
 import { CANNOT, KNOWS, MAP, WINDOWS, type Window } from "./blockyKnows";
 import { renamePage, withoutPage } from "./pages";
 import { richToText } from "./sanitize";
@@ -27,6 +27,7 @@ const NAMED: Record<BlockType, RegExp> = {
   heading: /\b(headings?|titles?)\b/i,
   text: /\b(text|paragraphs?|writing|words|about|story)\b/i,
   image: /\b(images?|pictures?|photos?|pics?)\b/i,
+  split: /\b(side by side|beside|next to|pictures?|images?|photos?)\b/i,
   button: /\b(buttons?|btn|link)\b/i,
   features: /\b(features?|cards?|columns?|boxes|grid)\b/i,
   gallery: /\b(gallery|photos|pictures|pics|images)\b/i,
@@ -132,7 +133,7 @@ export function promptFor(page: AiPage, said: string): string {
 
 Blocks and their words:
 ${catalogue(looks)}
-theme (all pages share it): accent, bg, text, muted (#rrggbb; white words sit on accent; for a dark page set bg, text and muted), font and headingFont (${FONTS}), radius 0-28, spacing 8-80, maxWidth 520-1100
+${LOOKS.test(said) || BEHIND.test(said) ? `${BACKS}\n` : ""}theme (all pages share it): accent, bg, text, muted (#rrggbb; white words sit on accent; for a dark page set bg, text and muted), font and headingFont (${FONTS}), radius 0-28, spacing 8-80, maxWidth 520-1100
 
 Answer with only JSON, only what changes, leaving out any part you don't need:
 {"set":{"2":{"text":"new words","look":{"align":"center"}}},"add":[{"after":3,"type":"text","text":"…"}],"drop":[4],"move":{"5":1},"theme":{"accent":"#rrggbb"},"title":"site name","pages":{"new":[{"name":"Menu","blocks":[{"type":"heading","text":"…"}]}],"rename":{"about":"Our story"},"drop":["old"],"order":["home","menu"],"open":"menu"},"settings":{"icon":"🍞"},"button":"publish","say":"one short sentence"}
@@ -158,6 +159,9 @@ ${WRITING}
 
 ${MAP}${facts.length ? `\n\nTrue about the app:\n${facts.map((k) => `- ${k.say}`).join("\n")}` : ""}`;
 }
+
+/** Requests that could be about what is behind a block. */
+const BEHIND = /\b(background|behind|colou?r\w*|band|section|stripe|edge|contrast|dark\w*|light\w*)\b/i;
 
 /** Requests about how something looks, rather than what it says. */
 const LOOKS = /\b(big|bigger|large|larger|small|smaller|tall|wide|wider|narrow|cent\w+|left|right|middle|align\w*|round\w*|square|shape|style|layout|look\w*|nicer|better|pretty|modern|bold|fancy|boring|plain|cool|design|column\w*|row|outline|shadow|full|fill|screen|size|space|gap|crowded|professional|elegant|fun)\b/i;

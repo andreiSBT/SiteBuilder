@@ -47,8 +47,9 @@ Then `exportHtml(site)` to a file and screenshot it headlessly:
 
 ```
 src/lib/types.ts      Site → Page → Block, Theme, BlockDef, Field
-src/lib/blocks.ts     the thirteen block types: fields, defaults, toHtml
+src/lib/blocks.ts     the fourteen block types: fields, defaults, toHtml
 src/lib/render.ts     siteCss / exportHtml / previewHtml
+src/lib/bands.ts      what's behind a block, and which colours can be read on it
 src/lib/sanitize.ts   sanitizeRich — the load-bearing safety boundary
 src/lib/site.ts       migrate, slugs, ids, projectFromHtml
 src/lib/templates.ts  the start-screen templates
@@ -137,6 +138,10 @@ Their changes are merged by `mergeWhole()` from `base`, and arrive through `foll
 
 **Check a page's key with `await keyMatches()`**, and hand one out with `currentKey()`. A page that was
 handed over has a new key, so `editKeyFor(id)` alone is only right for a page that's just been made.
+
+**A block's colours come from variables**, because `bands.ts` sets `--text`, `--muted`, `--link` and `--btn` again
+for a block with something behind it. A new block that writes a colour out will be unreadable on some of them.
+CSS that only some sites need goes in `extraCss()`, so the rest export exactly as they did.
 
 **Dark mode is the palette turned over in `globals.css`.** Use the ordinary `white` and `slate`
 classes and it works by itself; a new colour family needs its dark values adding there. Text

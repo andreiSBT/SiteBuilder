@@ -182,7 +182,7 @@ off a site.
 
 ## Templates
 
-The home page has eight templates, or Blank, and **Home** in the toolbar goes back to it any
+The home page has nine templates, or Blank, and **Home** in the toolbar goes back to it any
 time. Opening another site can't lose the one that's open: if it's been changed it's saved
 first, and if that's switched off, or there's no room, you're asked.
 
@@ -371,7 +371,13 @@ instead of trimming it.
 it's told), the gap between them, text alignment, and four card styles: filled, outlined,
 raised, or no card at all.
 
-**Galleries** — two to four pictures per row, all cropped to one shape so the rows line up.
+**Galleries** — two to four pictures per row, all cropped to one shape so the rows line up. Each can
+have a caption, under it or on it. With captions on them, a phone shows one picture to a row, because
+half a phone is too narrow to read a sentence in.
+
+**Picture and words** — one beside the other, on whichever side, and one above the other on a phone,
+always the picture first. To the edge of the screen, the picture takes everything outside the column
+and the words stay lined up with the rest of the page.
 
 **Price lists** — a name, a line about it, and a price. The price is just words, so the same
 block does a menu, or opening hours.
@@ -392,6 +398,8 @@ choice stay where they were until you pick.
 **Spacers** — still a gap, and now optionally a line across it: full width, a short rule in
 the middle, or dotted.
 
+**Behind any block** — see below.
+
 **The whole site** — a separate font for headings, the air around every block, and line
 spacing, alongside the colours, body font, content width and corner roundness that were
 already there.
@@ -399,6 +407,35 @@ already there.
 Values are read through a `choice()` helper that falls back when a prop is missing or
 unrecognised, so a block saved before any of this existed renders exactly as it did, and a
 hand-edited project file can't produce a class that isn't in the stylesheet.
+
+### What's behind a block
+
+Every site had the same outline: one colour, one column. We built the same site twice, once here and
+once by hand, and that was most of the difference. So any block can have a colour or a picture behind
+it, right across the screen, and the block under it can carry on with the same one. It's all in
+`src/lib/bands.ts`.
+
+- **The colours of the words follow.** `bandOf()` measures contrast and picks from the theme, then
+  white or near-black, so nobody ends up with grey on red. A button that would be the colour of what's
+  behind it is turned over. Swapped colours are written out rather than `--text: var(--bg)`, because
+  each would then be waiting for the other, and CSS gives up on both.
+- **"Same as the block above" is a choice**, not something worked out. Two blocks with the same
+  picture might be meant as two pictures. With nothing above it to share, it's just the page.
+- **The picture is an `<img>`**, not a CSS background: an address in a stylesheet is one more thing to
+  break out of.
+- **`100vw` includes the scrollbar**, so anything that wide sticks out sideways by half of one. The
+  body clips it. `<main>` can't, or it would be cut to the column it's there to escape.
+- **None of the CSS is sent unless a site uses it.** A site without any comes out byte for byte as before.
+
+### Fonts from the web
+
+The first fonts are whatever the visitor's device has, so Futura is only Futura on a Mac. The ones after
+Brush Script are fetched, and look the same everywhere. They come from Bunny Fonts, which says it keeps
+no logs; Google's would hear about every visitor. Only the fonts a site uses are asked for. If they
+can't be reached, the nearest one on the device is used.
+
+The preview waits for them, up to 0.7 seconds, before it swaps in a new frame. Without that every change
+flashed in another font.
 
 ### Claude edits don't undo any of it
 
