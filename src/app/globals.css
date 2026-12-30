@@ -152,3 +152,8 @@ body {
 /* A chart's bars. A shade of their own in the dark: the buttons' is too close to the panel. */
 .sb-bar { background-color: #4f46e5; }
 [data-look="dark"] .sb-bar { background-color: #7c74f5; }
+
+/* With a box open, the page behind it stays where it is. The home page keeps the room its
+   scrollbar had, or everything would shift sideways; the editor never had one. */
+html:has([aria-modal="true"]) { overflow: hidden; }
+html:has(.sb-home):has([aria-modal="true"]) { scrollbar-gutter: stable; }
