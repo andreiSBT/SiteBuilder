@@ -31,8 +31,11 @@ export const ownedStore = (id: string) => `sitebuilder:owned:${id}`;
 /** What's at an address: a page, nothing, or something that isn't working right now. */
 export type Found = "page" | "nothing" | "broken";
 
-/** Ask whether an address has a page. Throws words to show if it couldn't be asked. */
-export async function lookAt(url: string): Promise<Found> {
+/**
+ * Ask whether an address has a page. Throws words to show if it couldn't be asked.
+ * `missing` is what this one says for "no such thing", besides the usual.
+ */
+export async function lookAt(url: string, missing: number[] = []): Promise<Found> {
   let said: { online?: boolean; status?: number };
   try {
     const response = await fetch(`/api/check?url=${encodeURIComponent(url)}`);
@@ -42,7 +45,7 @@ export async function lookAt(url: string): Promise<Found> {
     throw new Error("Couldn't check that address. Check your internet connection and try again.");
   }
   if (said.online) return "page";
-  if (!said.status || said.status === 404 || said.status === 410) return "nothing";
+  if (!said.status || [404, 410, ...missing].includes(said.status)) return "nothing";
   // Plenty of sites turn a program away and let people in, so refusing is an answer.
   return said.status < 500 ? "page" : "broken";
 }

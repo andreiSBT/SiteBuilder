@@ -191,6 +191,14 @@ function FieldInput({
         </div>
       );
 
+    case "link":
+      return (
+        <div className="flex flex-col gap-1.5">
+          <div className="-mb-1.5">{label}</div>
+          <TypedLink current={String(value ?? "")} path={path ?? field.key} placeholder="https://…" />
+        </div>
+      );
+
     default:
       return (
         <div>
@@ -199,7 +207,6 @@ function FieldInput({
             autoComplete="off"
             className={inputClass}
             value={String(value ?? "")}
-            placeholder={field.type === "link" ? "https://…" : undefined}
             onChange={(e) => onChange(e.target.value)}
           />
         </div>
@@ -266,7 +273,15 @@ function PageLinkInput({
  * An address being typed. It only becomes the link once it's been left or Enter is
  * pressed, and there turns out to be a page at it.
  */
-function TypedLink({ current, path }: { current: string; path: string }) {
+function TypedLink({
+  current,
+  path,
+  placeholder = "example.com  or  you@example.com",
+}: {
+  current: string;
+  path: string;
+  placeholder?: string;
+}) {
   const setLink = useContext(SetLinkContext);
   const dialog = useDialog();
   const [draft, setDraft] = useState(current);
@@ -321,7 +336,7 @@ function TypedLink({ current, path }: { current: string; path: string }) {
         autoComplete="off"
         className={inputClass}
         value={draft}
-        placeholder="example.com  or  you@example.com"
+        placeholder={placeholder}
         onChange={(e) => {
           turn.current++;
           setDraft(e.target.value);
@@ -375,7 +390,7 @@ function LinkHint({ typed }: { typed: string }) {
   if (resolved === "#")
     return (
       <p className="text-[11px] leading-relaxed text-rose-600">
-        That kind of link isn&apos;t allowed, so the button won&apos;t go anywhere.
+        That kind of link isn&apos;t allowed, so it won&apos;t go anywhere.
       </p>
     );
 

@@ -6,6 +6,7 @@ import { siteToAiPage } from "@/lib/aiPage";
 import { askBlocky } from "@/lib/blocky";
 import { anyNumber } from "@/lib/blockyWrites";
 import { blockDef } from "@/lib/blocks";
+import { checkNewLinks, newLinks } from "@/lib/checkLink";
 import { mergeSite } from "@/lib/merge";
 import type { Block, Site } from "@/lib/types";
 import BlockyFace from "./BlockyFace";
@@ -17,6 +18,8 @@ type Turn = {
   text: string;
   undo?: (current: Site) => Site;
   undone?: boolean;
+  /** Puts in the links that were left out for going nowhere. */
+  anyway?: () => Turn["undo"];
   /** Things they might have meant. */
   options?: string[];
 };
@@ -92,7 +95,8 @@ export default function BlockyChat({
   const blocks = site.pages.find((p) => p.id === pageId)?.blocks ?? [];
 
   const add = (turn: Omit<Turn, "id">) => setTurns((t) => [...t, { ...turn, id: ++count.current }]);
-  const reply = (text: string, undo?: Turn["undo"], options?: string[]) => add({ who: "blocky", text, undo, options });
+  const reply = (text: string, undo?: Turn["undo"], options?: string[], anyway?: Turn["anyway"]) =>
+    add({ who: "blocky", text, undo, options, anyway });
 
   /** Put a change on the page, and hand back the same change backwards. */
   const change = (before: Site, after: Site) => {
@@ -102,7 +106,27 @@ export default function BlockyChat({
 
   const takeBack = (turn: Turn) => {
     onRevised(turn.undo!);
-    setTurns((t) => t.map((other) => (other.id === turn.id ? { ...other, undone: true } : other)));
+    setTurns((t) => t.map((other) => (other.id === turn.id ? { ...other, undone: true, anyway: undefined } : other)));
+  };
+
+  /** Leave out any link in a change that goes nowhere, and find the words to say so. */
+  const checked = async (after: Site) => {
+    const { site: kept, problems } = await checkNewLinks(site, after);
+    if (!problems.length) return { kept, note: "", anyway: undefined };
+    return {
+      kept,
+      note: `${problems.join(" ")} So I left ${problems.length === 1 ? "that link" : "those links"} out.`,
+      anyway: () => {
+        change(kept, after);
+        // One Undo for all of it, as if the links had been there from the start.
+        return (current: Site) => mergeSite(after, site, current, pageId);
+      },
+    };
+  };
+
+  const linkAnyway = (turn: Turn) => {
+    const undo = turn.anyway!();
+    setTurns((t) => t.map((other) => (other.id === turn.id ? { ...other, undo, anyway: undefined } : other)));
   };
 
   const send = async (text: string) => {
@@ -123,9 +147,18 @@ export default function BlockyChat({
     // All of it goes to Claude if any of it does, or the two would each do half
     // of something meant as one thing.
     if (own.missed.length === 0 || !claude) {
-      const undo = own.site ? change(site, own.site) : undefined;
-      if (own.show) onShow(own.show, !!own.site);
-      reply(own.say, undo, own.options);
+      let after = own.site;
+      let note = "";
+      let anyway: Turn["anyway"];
+      // Nearly never, so everything else is still done at once.
+      if (after && newLinks(site, after).length) {
+        setBusy(true);
+        ({ kept: after, note, anyway } = await checked(after));
+        setBusy(false);
+      }
+      const undo = after ? change(site, after) : undefined;
+      if (own.show) onShow(own.show, !!after);
+      reply([own.say, note].filter(Boolean).join(" "), undo, own.options, anyway);
       return;
     }
 
@@ -148,7 +181,7 @@ export default function BlockyChat({
       });
       const data = await response.json();
       if (!response.ok) return reply(data?.error ?? "That didn't work. Try again?");
-      const revised = applyChanges(site, pageId, data.changes);
+      const { kept: revised, note, anyway } = await checked(applyChanges(site, pageId, data.changes));
       const changed = JSON.stringify(revised) !== JSON.stringify(site);
       const undo = changed ? change(site, revised) : undefined;
       const before = new Map(blocks.map((b) => [b.id, JSON.stringify(b)]));
@@ -159,6 +192,8 @@ export default function BlockyChat({
       }
       // It says "made it bold" before anything has checked that it could be.
       const { say, ...tried } = data.changes;
+      // It says it's linked, too, and that would be wrong.
+      if (note) return reply(changed ? `${say?.trim() || "Done."} But one thing: ${note}` : note, undo, undefined, anyway);
       if (!changed && Object.values(tried).some((part) => part && Object.keys(part).length > 0)) {
         return reply("That one didn't take. It may be the same already, or something that part of the page can't do.");
       }
@@ -222,6 +257,14 @@ export default function BlockyChat({
                           </button>
                         ))}
                       </div>
+                    )}
+                    {turn.anyway && (
+                      <button
+                        onClick={() => linkAnyway(turn)}
+                        className="ml-1 mt-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-50"
+                      >
+                        Use it anyway
+                      </button>
                     )}
                     {turn.undo && (
                       <button

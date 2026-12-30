@@ -241,9 +241,12 @@ const titleHtml = (p: BlockProps, o?: RenderOpts) =>
  * visitor who doesn't press it.
  */
 function videoPicture(url: string): string {
-  const id = /(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i.exec(url)?.[1];
+  const id = youtubeId(url);
   return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : "";
 }
+
+export const youtubeId = (url: string): string | undefined =>
+  /(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i.exec(url)?.[1];
 
 /** What each picture shape actually means, as a CSS aspect ratio. */
 const RATIOS: Record<string, string> = {

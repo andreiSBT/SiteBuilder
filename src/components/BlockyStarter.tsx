@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import { anyNumber, writeSite } from "@/lib/blockyWrites";
+import { checkNewLinks } from "@/lib/checkLink";
 import { migrate } from "@/lib/site";
 import type { Site } from "@/lib/types";
 import BlockyFace from "./BlockyFace";
+import { useDialog } from "./Dialogs";
 import { useClaude } from "./useClaude";
 
 const EXAMPLES = [
@@ -23,6 +25,7 @@ const EXAMPLES = [
  */
 export default function BlockyStarter({ onWritten }: { onWritten: (site: Site) => void }) {
   const claude = useClaude();
+  const dialog = useDialog();
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -39,7 +42,14 @@ export default function BlockyStarter({ onWritten }: { onWritten: (site: Site) =
         body: JSON.stringify({ prompt: said }),
       });
       if (!response.ok) return own();
-      onWritten(migrate((await response.json()).site));
+      const { site, problems } = await checkNewLinks(null, migrate((await response.json()).site));
+      onWritten(site);
+      if (problems.length) {
+        dialog.alert({
+          title: problems.length === 1 ? "One link was left out" : "Some links were left out",
+          message: `${problems.join(" ")} The words are still there, so you can link them yourself.`,
+        });
+      }
     } catch {
       own();
     } finally {

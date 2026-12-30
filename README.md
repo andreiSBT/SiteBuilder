@@ -651,6 +651,12 @@ there you're told, and the old link stays. *Use it anyway* is there because the 
 yet, and because a check can be wrong. Only web addresses are checked, not emails, phone numbers or your
 own pages.
 
+- **A video is asked about somewhere else.** YouTube answers 200 for a video that doesn't exist and
+  says so on the page, so its oEmbed address is asked instead, and Vimeo's.
+- **Links Blocky brings are checked as well** (`checkNewLinks()`), since a model can make one up that
+  looks right. One that goes nowhere is left as it was, or left out with its words kept, and Blocky
+  says so. Links that were on the page already aren't looked at again.
+
 So a button's address isn't applied as you type any more, but when you leave the box or press Enter.
 By then you may be on another block, so the answer goes to the block it was typed for, and a problem
 comes as a dialog.
