@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { applyChanges } from "@/lib/aiNotes";
+import { applyChanges, pageToOpen } from "@/lib/aiNotes";
 import { siteToAiPage } from "@/lib/aiPage";
 import { askBlocky } from "@/lib/blocky";
 import { anyNumber } from "@/lib/blockyWrites";
+import { WINDOWS, type Window } from "@/lib/blockyKnows";
 import { blockDef } from "@/lib/blocks";
 import { checkNewLinks, newLinks } from "@/lib/checkLink";
-import { mergeSite } from "@/lib/merge";
+import { mergeChange } from "@/lib/merge";
 import type { Block, Site } from "@/lib/types";
 import BlockyFace from "./BlockyFace";
 import { useClaude } from "./useClaude";
@@ -22,10 +23,28 @@ type Turn = {
   anyway?: () => Turn["undo"];
   /** Things they might have meant. */
   options?: string[];
+  /** A window it can't open by itself, to press a button for. */
+  open?: Window;
 };
 
+/** The settings Claude can change, as they are now, and whether it's online. */
+function aboutSite(site: Site, published: boolean): string {
+  const night = site.night === true ? "auto" : (site.night ?? "off");
+  return [
+    `menu=${site.nav}`,
+    `night=${night}`,
+    site.lang && `lang=${site.lang}`,
+    site.icon && `icon=${site.icon}`,
+    site.unlisted && "unlisted",
+    site.newTabs && "newTabs",
+    site.logo && "has a logo",
+    `description=${JSON.stringify((site.description ?? "").slice(0, 160))}`,
+    published ? "online already" : "not online yet",
+  ].filter(Boolean).join(" ");
+}
+
 /** Things worth asking for on this page, rather than the same four every time. */
-function ideasFor(blocks: Block[], claude: boolean): string[] {
+function ideasFor(blocks: Block[], claude: boolean, pages: number): string[] {
   if (blocks.length === 0) {
     return ["Write a page for a small bakery", "Write a page for my band", "Write a page for a yoga studio"];
   }
@@ -35,6 +54,7 @@ function ideasFor(blocks: Block[], claude: boolean): string[] {
     !has("faq") && "Add questions people ask",
     has("hero") && "Write a better headline",
     claude && "Make the whole page look nicer",
+    claude && pages === 1 && "Add a page about us",
     !has("prices") && "Add opening hours",
     "Pick a calmer colour",
     "Make it dark",
@@ -46,7 +66,7 @@ function ideasFor(blocks: Block[], claude: boolean): string[] {
 }
 
 /**
- * Talking to Blocky about the page on screen.
+ * Talking to Blocky about the site, starting from the page on screen.
  *
  * It does what it can by itself, at once, and passes the rest to Claude when
  * there's a Claude to ask. Either way the page goes as it stands, so anything
@@ -57,16 +77,24 @@ export default function BlockyChat({
   site,
   pageId,
   selected,
+  published,
   onRevised,
   onShow,
+  onPage,
+  onOpen,
 }: {
   site: Site;
   pageId: string;
   selected: Block | null;
+  published: boolean;
   /** Given a change to make, rather than a site, so it lands on the latest one. */
   onRevised: (change: (current: Site) => Site) => void;
   /** Bring a block into view. `soon` when the page is about to be drawn again. */
   onShow: (id: string, soon: boolean) => void;
+  /** Go to another page. */
+  onPage: (id: string) => void;
+  /** Open one of the app's windows. */
+  onOpen: (window: Window) => void;
 }) {
   const claude = useClaude();
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -95,13 +123,13 @@ export default function BlockyChat({
   const blocks = site.pages.find((p) => p.id === pageId)?.blocks ?? [];
 
   const add = (turn: Omit<Turn, "id">) => setTurns((t) => [...t, { ...turn, id: ++count.current }]);
-  const reply = (text: string, undo?: Turn["undo"], options?: string[], anyway?: Turn["anyway"]) =>
-    add({ who: "blocky", text, undo, options, anyway });
+  const reply = (text: string, undo?: Turn["undo"], options?: string[], anyway?: Turn["anyway"], open?: Window) =>
+    add({ who: "blocky", text, undo, options, anyway, open });
 
   /** Put a change on the page, and hand back the same change backwards. */
   const change = (before: Site, after: Site) => {
-    onRevised((current) => mergeSite(before, after, current, pageId));
-    return (current: Site) => mergeSite(after, before, current, pageId);
+    onRevised((current) => mergeChange(before, after, current));
+    return (current: Site) => mergeChange(after, before, current);
   };
 
   const takeBack = (turn: Turn) => {
@@ -119,7 +147,7 @@ export default function BlockyChat({
       anyway: () => {
         change(kept, after);
         // One Undo for all of it, as if the links had been there from the start.
-        return (current: Site) => mergeSite(after, site, current, pageId);
+        return (current: Site) => mergeChange(after, site, current);
       },
     };
   };
@@ -157,8 +185,9 @@ export default function BlockyChat({
         setBusy(false);
       }
       const undo = after ? change(site, after) : undefined;
+      if (own.page && own.page !== pageId) onPage(own.page);
       if (own.show) onShow(own.show, !!after);
-      reply([own.say, note].filter(Boolean).join(" "), undo, own.options, anyway);
+      reply([own.say, note].filter(Boolean).join(" "), undo, own.options, anyway, own.open);
       return;
     }
 
@@ -170,13 +199,13 @@ export default function BlockyChat({
         body: JSON.stringify({
           page: siteToAiPage(site, pageId),
           instruction: said,
-          pages: site.pages.map(({ name, slug }) => ({ name, slug })),
+          open: site.pages.find((p) => p.id === pageId)?.slug,
+          pages: site.pages.map(({ id, name, slug }) => ({ name, slug, blocks: id === pageId ? [] : siteToAiPage(site, id).blocks })),
+          about: aboutSite(site, published),
           selected: selected ? blocks.findIndex((b) => b.id === selected.id) : undefined,
           last: last.current.id ? blocks.findIndex((b) => b.id === last.current.id) : undefined,
-          before: {
-            said: turns.findLast((turn) => turn.who === "you")?.text,
-            answered: turns.findLast((turn) => turn.who === "blocky")?.text,
-          },
+          // Enough for "no, darker" and "the other one".
+          before: turns.flatMap((turn, i) => (turn.who === "you" ? [{ said: turn.text, answered: turns[i + 1]?.text }] : [])).slice(-3),
         }),
       });
       const data = await response.json();
@@ -184,20 +213,23 @@ export default function BlockyChat({
       const { kept: revised, note, anyway } = await checked(applyChanges(site, pageId, data.changes));
       const changed = JSON.stringify(revised) !== JSON.stringify(site);
       const undo = changed ? change(site, revised) : undefined;
-      const before = new Map(blocks.map((b) => [b.id, JSON.stringify(b)]));
-      const first = revised.pages.find((p) => p.id === pageId)?.blocks.find((b) => before.get(b.id) !== JSON.stringify(b));
+      const target = pageToOpen(site, revised, data.changes, pageId);
+      if (target !== pageId) onPage(target);
+      const before = new Map(site.pages.find((p) => p.id === target)?.blocks.map((b) => [b.id, JSON.stringify(b)]));
+      const first = revised.pages.find((p) => p.id === target)?.blocks.find((b) => before.get(b.id) !== JSON.stringify(b));
       if (first) {
         onShow(first.id, true);
         last.current.id = first.id;
       }
       // It says "made it bold" before anything has checked that it could be.
-      const { say, ...tried } = data.changes;
+      const { say, button, read, ...tried } = data.changes;
       // It says it's linked, too, and that would be wrong.
-      if (note) return reply(changed ? `${say?.trim() || "Done."} But one thing: ${note}` : note, undo, undefined, anyway);
-      if (!changed && Object.values(tried).some((part) => part && Object.keys(part).length > 0)) {
+      if (note) return reply(changed ? `${say?.trim() || "Done."} But one thing: ${note}` : note, undo, undefined, anyway, button);
+      if (read && !changed && !say) return reply("I couldn't find that part. Can you say which page or block you mean?");
+      if (!changed && target === pageId && !button && Object.values(tried).some((part) => part && Object.keys(part).length > 0)) {
         return reply("That one didn't take. It may be the same already, or something that part of the page can't do.");
       }
-      reply(say?.trim() || (changed ? "Done." : "I left it as it was. Can you say it another way?"), undo);
+      reply(say?.trim() || (changed ? "Done." : "I left it as it was. Can you say it another way?"), undo, undefined, undefined, button);
     } catch {
       reply("I couldn't get through. Check your connection and try again.");
     } finally {
@@ -216,11 +248,11 @@ export default function BlockyChat({
               <span className="inline-block"><BlockyFace size={76} /></span>
               <p className="mt-3 text-base font-semibold text-slate-900">Hi, I&apos;m Blocky</p>
               <p className="mx-auto mt-1 max-w-[210px] text-xs leading-relaxed text-slate-500">
-                Tell me what you want and I&apos;ll build it on the page. You can always undo it.
+                Tell me what you want, on any page, and I&apos;ll do it. You can always undo it.
               </p>
             </div>
             <div className="mt-5 flex flex-col gap-1.5">
-              {ideasFor(blocks, claude).map((idea) => (
+              {ideasFor(blocks, claude, site.pages.length).map((idea) => (
                 <button
                   key={idea}
                   onClick={() => send(idea)}
@@ -257,6 +289,14 @@ export default function BlockyChat({
                           </button>
                         ))}
                       </div>
+                    )}
+                    {turn.open && (
+                      <button
+                        onClick={() => onOpen(turn.open!)}
+                        className="ml-1 mt-1.5 rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-medium text-indigo-700 transition hover:border-indigo-400 hover:bg-indigo-50"
+                      >
+                        {WINDOWS[turn.open]}
+                      </button>
                     )}
                     {turn.anyway && (
                       <button
@@ -330,7 +370,7 @@ export default function BlockyChat({
         </div>
         <p className="mt-1.5 px-1 text-[10px] leading-snug text-slate-400">
           {claude
-            ? "For harder requests, Blocky sends this page's words to Claude."
+            ? "For harder requests, Blocky sends this site's words to Claude."
             : "Blocky works right here in your browser."}
         </p>
       </div>

@@ -1,7 +1,9 @@
 import { z } from "zod";
-import { MAX_NEW, blockFrom, catalogue, FONTS, jsonIn, siteToAiPage, themeFrom, toWords, WRITING, type AiItem, type AiPage } from "./aiPage";
-import { CANNOT, KNOWS } from "./blockyKnows";
+import { MAX_BLOCKS, MAX_NEW, MAX_PAGES, blockFrom, catalogue, FONTS, freshBlock, jsonIn, siteToAiPage, themeFrom, toWords, WRITING, type AiItem, type AiPage } from "./aiPage";
+import { CANNOT, KNOWS, MAP, WINDOWS, type Window } from "./blockyKnows";
+import { renamePage, withoutPage } from "./pages";
 import { richToText } from "./sanitize";
+import { keepFootersLast, LANGUAGES, newPage, slugify } from "./site";
 import type { Block, BlockType, Site } from "./types";
 
 /**
@@ -10,6 +12,9 @@ import type { Block, BlockType, Site } from "./types";
  * It used to be sent the whole page, every option and every fact, and to send
  * the whole page back: five thousand tokens to shorten a headline. Now it gets
  * notes on the page and answers with only what's different.
+ *
+ * It can work on every page, but the others are only named, with what's on them,
+ * until a message is about one or Claude asks to see it.
  */
 
 /** Longer than this and it's cut short, unless the message is about it. */
@@ -57,12 +62,49 @@ function short(value: string, full: boolean): string {
   return plain.length <= LONG ? JSON.stringify(plain) : JSON.stringify(plain.slice(0, KEEP).trimEnd() + CUT);
 }
 
-/** One line a block, numbered, because that's how the answer refers to them. */
+/** A page as it reaches the server. The words of a big site's others are left behind. */
+export type Sheet = { name: string; slug: string; blocks: AiItem[] };
+
+/** Which pages Claude gets to see, and which of their blocks in full. */
+export type Shown = Map<string, Set<number>>;
+
+const EVERY_PAGE = /\b(?:(?:every|each|all|other|both)(?: of)?(?: the| my)? (?:\w+ )?pages?|(?:whole|entire|all of the|all the) (?:site|website)|everywhere)\b/i;
+
+export function shownFor(open: string, sheets: Sheet[], theme: AiPage, said: string, pointed: number[]): Shown {
+  const shown: Shown = new Map();
+  const plain = said.toLowerCase();
+  for (const { name, slug, blocks } of sheets) {
+    const page = { ...theme, blocks };
+    const meant = EVERY_PAGE.test(said) || plain.includes(`${name.toLowerCase()} page`) || plain.includes(`#${slug}`);
+    if (slug === open) shown.set(slug, relevant(page, said, pointed));
+    else if (meant) shown.set(slug, relevant(page, said, []));
+  }
+  return shown;
+}
+
+/** Everything Claude is shown of a site. */
+export function siteNotes(open: string, sheets: Sheet[], theme: AiPage, shown: Shown): string {
+  const list = sheets.map(({ name, slug, blocks }) =>
+    slug === open ? `${name} (#${slug}, open)` : `${name} (#${slug}${shown.has(slug) ? "" : `: ${blocks.map((b) => b.type).join(" ") || "empty"}`})`
+  );
+  const others = sheets
+    .filter(({ slug }) => slug !== open && shown.has(slug))
+    .map(({ slug, blocks }) => `On #${slug}:\n${linesOf(blocks, shown.get(slug)!, `${slug}/`) || "(empty page)"}`);
+  const here = sheets.find(({ slug }) => slug === open)?.blocks ?? theme.blocks;
+  return [`Pages: ${list.join(", ")}`, notesOn({ ...theme, blocks: here }, shown.get(open) ?? new Set()), ...others].join("\n");
+}
+
+/** The open page, and the look all of them share. */
 export function notesOn(page: AiPage, full: Set<number>): string {
   const theme = Object.entries({ accent: page.accent, font: page.font, ...page.theme })
     .filter(([, value]) => value !== "" && value !== undefined)
     .map(([key, value]) => `${key}=${value}`);
-  const lines = page.blocks.map((item, i) => {
+  return `site "${page.title}" ${theme.join(" ")}\n${linesOf(page.blocks, full) || "(empty page)"}`;
+}
+
+/** One line a block, numbered, because that's how the answer refers to them. */
+function linesOf(blocks: AiItem[], full: Set<number>, before = ""): string {
+  const lines = blocks.map((item, i) => {
     const whole = full.has(i);
     const words = (["heading", "subheading", "title", "text", "buttonText", "alt", "caption"] as const)
       .flatMap((key) => (item[key] ? `${key}=${short(item[key], whole)}` : []));
@@ -71,76 +113,154 @@ export function notesOn(page: AiPage, full: Set<number>): string {
     );
     const look = Object.entries(item.look ?? {}).map(([key, value]) => `${key}=${value}`);
     return [
-      `${i + 1} ${item.type}`,
+      `${before}${i + 1} ${item.type}`,
       ...words,
       cards?.length ? `cards: ${cards.join("  ")}` : "",
       look.length ? `look: ${look.join(" ")}` : "",
     ].filter(Boolean).join(" ");
   });
-  return `site "${page.title}" ${theme.join(" ")}\n${lines.join("\n") || "(empty page)"}`;
+  return lines.join("\n");
 }
 
 /** What Claude is told. Only the choices and facts this message could need. */
 export function promptFor(page: AiPage, said: string): string {
   const here = new Set(page.blocks.map((b) => b.type));
   const looks = (type: BlockType) => NAMED[type].test(said) || (here.has(type) && LOOKS.test(said));
-  // Translating is something only the other half of Blocky can't do.
-  const facts = [...KNOWS, ...CANNOT].filter((k) => k.ask.test(said) && !/translat|one page at a time/i.test(k.say)).slice(0, 3);
-  return `You are Blocky, the friendly helper in Sitebuilder, where a web page is a stack of blocks. Change the page as asked. No HTML or CSS.
+  // Translating and pages are things only the other half of Blocky finds hard.
+  const facts = [...KNOWS, ...CANNOT].filter((k) => k.ask.test(said) && !/translat|add a page called/i.test(k.say)).slice(0, 3);
+  return `You are Blocky, the friendly helper in Sitebuilder, where a site has pages and a page is a stack of blocks. Do what's asked, on any page. No HTML or CSS.
 
 Blocks and their words:
 ${catalogue(looks)}
-theme: accent, bg, text, muted (#rrggbb; white words sit on accent; for a dark page set bg, text and muted), font and headingFont (${FONTS}), radius 0-28, spacing 8-80, maxWidth 520-1100
+theme (all pages share it): accent, bg, text, muted (#rrggbb; white words sit on accent; for a dark page set bg, text and muted), font and headingFont (${FONTS}), radius 0-28, spacing 8-80, maxWidth 520-1100
 
 Answer with only JSON, only what changes, leaving out any part you don't need:
-{"set":{"2":{"text":"new words","look":{"align":"center"}}},"add":[{"after":3,"type":"text","text":"…"}],"drop":[4],"move":{"5":1},"theme":{"accent":"#rrggbb"},"title":"site name","say":"one short sentence"}
-- Numbers are the block numbers you were given. "after":0 is the top; "move":{"5":1} puts block 5 after block 1
+{"set":{"2":{"text":"new words","look":{"align":"center"}}},"add":[{"after":3,"type":"text","text":"…"}],"drop":[4],"move":{"5":1},"theme":{"accent":"#rrggbb"},"title":"site name","pages":{"new":[{"name":"Menu","blocks":[{"type":"heading","text":"…"}]}],"rename":{"about":"Our story"},"drop":["old"],"order":["home","menu"],"open":"menu"},"settings":{"icon":"🍞"},"button":"publish","say":"one short sentence"}
+- Numbers are blocks on the open page. "after":0 is the top; "move":{"5":1} puts block 5 after block 1
+- Blocks on another page are "slug/number": "set":{"menu/2":{…}}, "drop":["menu/3"], "add":[{"page":"menu","after":2,…}]. "move":{"5":"menu/0"} takes block 5 to the top of that page
+- Pages you've only had the block types of: to change what's on one, answer only {"read":["menu"]} and you'll get its words
 - cards: a full list replaces them, {"2":{"price":"£4"},"3":null,"+":[{"title":"…"}]} changes the 2nd, removes the 3rd, adds one
 - ${CUT} means there's more you weren't shown. To reword one of those, answer only {"read":[3]} and you'll get it all
 - Words may hold <strong>, <span style="color:#e11d48"> or <a href="https://…">. Keep them. A button goes where look.link says (look.buttonLink in the hero): #page-slug, web address, mailto: or tel:
+- pages.new: write them finished, 3-7 blocks, starting with a heading, in the voice of the rest, with the same footer if the others have one. Asked for a page while the open one is empty? Fill that with "add" instead. The menu at the top lists every page by itself, so never build one. A page's slug is its name in lower-case-with-dashes; renaming one keeps links to it working. Never drop a page unless asked. open: the page to show them. "Show me the menu page" needs {"pages":{"open":"menu"}}: saying it doesn't open it
+- settings: menu (true|false, the bar at the top that lists the pages), description (one sentence for search results), icon (an emoji for the browser tab), lang (${LANGUAGES.map((l) => l.value).join("|")}), unlisted (true keeps it out of search), newTabs (links to other sites), night (off|auto|button|always, dark colours for visitors)
+- Translating the site is three things: "set" for every block on every page, "pages":{"rename":…} for every page's name, and "settings":{"lang":…}. One page only? Just its blocks
+- button: you can't open windows, publish, save or see visitors yourself. Say where it is and give them a button to it: ${Object.keys(WINDOWS).join("|")}
 - Change only what was asked for. Vague? Make the smallest change that would please. "Nicer"? Do it properly: theme and looks together
-- "this" or "it" is the selected block, or what you last talked about
-- say: under 20 words. What you changed, or the answer if it was a question, with nothing else in the JSON. Can't be done with these blocks? Say so and offer the nearest thing. Not sure how the app works? Say you're not sure
+- Several things asked? Do every one, in this answer: there is no later. Something for every page? One "add" or "set" for each, the open one and the others. Never say you did something that isn't in the JSON. "this" or "it" is the selected block, or what you last talked about
+- say: under 25 words. What you changed, or the answer if it was a question, with nothing else in the JSON but a button. Can't be done with these blocks? Say so and offer the nearest thing. Not sure how the app works? Say you're not sure
 
-${WRITING}${facts.length ? `\n\nTrue about the app:\n${facts.map((k) => `- ${k.say}`).join("\n")}` : ""}`;
+For example, on a page with 1 hero, 2 features, 3 form, 4 footer:
+"put the contact form on its own page" → {"pages":{"new":[{"name":"Contact","blocks":[{"type":"heading","text":"Come and say hello"}]}]},"move":{"3":"contact/1"},"set":{"1":{"look":{"buttonLink":"#contact"}}},"say":"The form has its own Contact page now, and the top button goes there."}
+"how do i get this online?" → {"button":"publish","say":"Press Publish at the top right. You get a link straight away."}
+
+${WRITING}
+
+${MAP}${facts.length ? `\n\nTrue about the app:\n${facts.map((k) => `- ${k.say}`).join("\n")}` : ""}`;
 }
 
 /** Requests about how something looks, rather than what it says. */
 const LOOKS = /\b(big|bigger|large|larger|small|smaller|tall|wide|wider|narrow|cent\w+|left|right|middle|align\w*|round\w*|square|shape|style|layout|look\w*|nicer|better|pretty|modern|bold|fancy|boring|plain|cool|design|column\w*|row|outline|shadow|full|fill|screen|size|space|gap|crowded|professional|elegant|fun)\b/i;
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
 const Words = z.record(z.string(), z.unknown());
+/** A block on the open page, 3, or on another one, "menu/3". */
+const Ref = z.union([z.number(), z.string()]);
+const Refs = z.array(Ref);
+const PagesSchema = z.object({
+  new: z.array(z.object({ name: z.string(), blocks: z.array(Words).catch([]) })).optional().catch(undefined),
+  rename: z.record(z.string(), z.string()).optional().catch(undefined),
+  drop: z.array(z.string()).optional().catch(undefined),
+  order: z.array(z.string()).optional().catch(undefined),
+  open: z.string().optional().catch(undefined),
+});
 const ChangesSchema = z.object({
   set: z.record(z.string(), Words).optional().catch(undefined),
   add: z.array(Words).optional().catch(undefined),
-  drop: z.array(z.coerce.number()).optional().catch(undefined),
-  move: z.record(z.string(), z.coerce.number()).optional().catch(undefined),
+  drop: Refs.optional().catch(undefined),
+  move: z.record(z.string(), Ref).optional().catch(undefined),
   theme: Words.optional().catch(undefined),
   title: z.string().optional().catch(undefined),
+  pages: PagesSchema.optional().catch(undefined),
+  settings: Words.optional().catch(undefined),
+  button: z.enum(Object.keys(WINDOWS) as [Window, ...Window[]]).optional().catch(undefined),
   say: z.string().optional().catch(undefined),
-  read: z.array(z.coerce.number()).optional().catch(undefined),
+  read: Refs.optional().catch(undefined),
 });
 export type Changes = z.infer<typeof ChangesSchema>;
 
+/** Parts of an answer that sometimes turn up inside `set`, for want of a bracket. */
+const PARTS = ["add", "drop", "move", "theme", "title", "pages", "settings", "button", "say"];
+
 export function changesFrom(answer: string): Changes | null {
-  const parsed = ChangesSchema.safeParse(jsonIn(answer));
+  const given = jsonIn(answer);
+  if (isRecord(given) && isRecord(given.set)) {
+    const set = { ...given.set };
+    for (const part of PARTS) {
+      if (!(part in set)) continue;
+      given[part] ??= set[part];
+      delete set[part];
+    }
+    given.set = set;
+  }
+  const parsed = ChangesSchema.safeParse(given);
   return parsed.success ? parsed.data : null;
 }
 
 /**
- * Which blocks it has to see in full before this can be used.
+ * The site's language goes with its words, and now and then Claude
+ * translates every page and forgets to say so.
+ */
+export function withLanguage(changes: Changes, said: string, pages: number): Changes {
+  if (!/\btranslat/i.test(said) || changes.settings?.lang || !changes.set) return changes;
+  if (pages > 1 && !EVERY_PAGE.test(said) && !/\beverything\b/i.test(said)) return changes;
+  const names = new Intl.DisplayNames(["en"], { type: "language" });
+  const words = said.toLowerCase().split(/[^a-z]+/);
+  const lang = LANGUAGES.findLast(({ value }) => words.includes((names.of(value) ?? "").toLowerCase()))?.value;
+  return lang ? { ...changes, settings: { ...changes.settings, lang } } : changes;
+}
+
+const slugIn = (value: unknown) => String(value).trim().toLowerCase().replace(/^#/, "");
+
+/** Which page and which block, counting from 1. A page by itself is block 0. */
+function refTo(ref: unknown, open: string): { slug: string; n: number } | null {
+  // A page can be called "2026", so a number is only a page when a block follows it.
+  const found = slugIn(ref).match(/^(?:([a-z0-9-]+)\/(\d+)|(\d+)|([a-z0-9-]+))$/);
+  if (!found) return null;
+  return { slug: found[1] ?? found[4] ?? open, n: Number(found[2] ?? found[3] ?? 0) };
+}
+
+/**
+ * What it has to see before this can be used: true once there's more to show it.
  *
  * It's told to ask. If it hands the cut-short words back instead, using them
  * would throw away the rest of somebody's paragraph, so that counts as asking.
+ * So does changing a block on a page it was only told the name of.
  */
-export function unread(changes: Changes, page: AiPage, full: Set<number>): number[] {
-  const wanted = (changes.read ?? []).map((n) => n - 1);
-  for (const [n, words] of Object.entries(changes.set ?? {})) {
-    if (JSON.stringify(words).includes(CUT)) wanted.push(Number(n) - 1);
-  }
-  return [...new Set(wanted)].filter((i) => page.blocks[i] && !full.has(i));
+export function showMore(changes: Changes, open: string, sheets: Sheet[], shown: Shown): boolean {
+  let more = false;
+  const show = (ref: unknown, words: boolean) => {
+    const to = refTo(ref, open);
+    const sheet = to && sheets.find((s) => s.slug === to.slug);
+    if (!to || !sheet) return;
+    const full = shown.get(to.slug) ?? new Set<number>();
+    const before = full.size;
+    if (!shown.has(to.slug)) more = true;
+    else if (!words) return;
+    // One asked for by name is wanted for its words.
+    sheet.blocks.forEach((_, i) => {
+      if (words && (to.n === 0 || to.n === i + 1)) full.add(i);
+    });
+    if (full.size > before) more = true;
+    shown.set(to.slug, full);
+  };
+  changes.read?.forEach((ref) => show(ref, true));
+  for (const [ref, words] of Object.entries(changes.set ?? {})) show(ref, JSON.stringify(words).includes(CUT));
+  changes.drop?.forEach((ref) => show(ref, false));
+  Object.keys(changes.move ?? {}).forEach((ref) => show(ref, false));
+  return more;
 }
-
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 const PLAIN = ["heading", "subheading", "text", "buttonText", "title", "alt", "caption"] as const;
 
@@ -186,62 +306,159 @@ function cardsAfter(block: Block, sent: AiItem, given: unknown): unknown[] | und
   return [...kept, ...extra];
 }
 
+/** A block it made up, if it's a kind there is. */
+function blockIn(given: Record<string, unknown>, make: (item: AiItem) => Block): Block | null {
+  const type = given.type as BlockType;
+  if (typeof type !== "string" || !Object.hasOwn(NAMED, type)) return null;
+  const cards = Array.isArray(given.cards) ? given.cards.filter(isRecord).map((card) => cardFrom(card)) : undefined;
+  return make({ ...itemFrom(type, given), cards });
+}
+
+/** The words and looks of one block, after a change to it. */
+function reworded(block: Block, sent: AiItem, given: Record<string, unknown>): Block {
+  // Some answers put a look's key beside the words instead of inside it.
+  const loose = Object.fromEntries(Object.entries(given).filter(([key]) => !PLAIN.includes(key as (typeof PLAIN)[number]) && !["type", "cards", "look"].includes(key)));
+  const props: Block["props"] = {
+    ...block.props,
+    ...toWords(itemFrom(block.type, { ...given, look: { ...loose, ...(isRecord(given.look) ? given.look : {}) } }), false),
+  };
+  const items = cardsAfter(block, sent, given.cards);
+  if (items) props.items = items;
+  return { ...block, props };
+}
+
+const NIGHT: Record<string, Site["night"]> = { off: undefined, auto: true, button: "button", always: "always" };
+
+/** The settings it may touch, and only values they can have. */
+function withSettings(site: Site, given: Record<string, unknown>): Site {
+  const next = { ...site };
+  if (typeof given.menu === "boolean") next.nav = given.menu;
+  if (typeof given.description === "string") next.description = richToText(given.description).trim().slice(0, 300);
+  // One picture, not a word: some emoji are several characters long.
+  if (typeof given.icon === "string" && given.icon.length <= 12 && !/[\w<>&"']/.test(given.icon)) next.icon = given.icon.trim();
+  if (LANGUAGES.some((l) => l.value === given.lang)) next.lang = given.lang as string;
+  for (const key of ["unlisted", "newTabs"] as const) {
+    if (typeof given[key] === "boolean") next[key] = given[key] || undefined;
+  }
+  if (typeof given.night === "string" && Object.hasOwn(NIGHT, given.night)) next.night = NIGHT[given.night];
+  return next;
+}
+
 /**
- * Carry out Claude's changes on the page it was sent notes about.
+ * Carry out Claude's changes on the site it was sent notes about.
  *
  * Everything not mentioned is the same object it was, so there's nothing for it
- * to forget. `site` has to be the one the notes came from: merge the result onto
- * a newer one with `mergeSite`.
+ * to forget. `site` has to be the one the notes came from: put the result onto
+ * a newer one with `mergeChange`.
  */
 export function applyChanges(site: Site, pageId: string, changes: Changes): Site {
-  const page = site.pages.find((p) => p.id === pageId);
-  if (!page) return site;
-  const sent = siteToAiPage(site, pageId);
-  const was = page.blocks;
+  const open = site.pages.find((p) => p.id === pageId);
+  if (!open) return site;
+  let next = site;
 
-  const blocks = was.map((block, i) => {
-    const given = changes.set?.[String(i + 1)];
-    if (!given) return block;
-    // Some answers put a look's key beside the words instead of inside it.
-    const loose = Object.fromEntries(Object.entries(given).filter(([key]) => !PLAIN.includes(key as (typeof PLAIN)[number]) && !["type", "cards", "look"].includes(key)));
-    const props: Block["props"] = {
-      ...block.props,
-      ...toWords(itemFrom(block.type, { ...given, look: { ...loose, ...(isRecord(given.look) ? given.look : {}) } }), false),
-    };
-    const items = cardsAfter(block, sent.blocks[i], given.cards);
-    if (items) props.items = items;
-    return { ...block, props };
-  });
+  // New ones first, so blocks can be moved onto them.
+  for (const { name, blocks } of (changes.pages?.new ?? []).slice(0, MAX_PAGES)) {
+    const called = richToText(name).trim().slice(0, 60);
+    if (!called) continue;
+    const made = blocks.slice(0, MAX_BLOCKS).flatMap((given) => blockIn(given, freshBlock) ?? []);
+    next = { ...next, pages: [...next.pages, newPage(called, next.pages, made)] };
+  }
+  /** By the address it knows. A new page's may have had a number put on it, so the last is tried too. */
+  const pageAt = (slug: string) =>
+    next.pages.find((p) => p.slug === slug) ?? next.pages.findLast((p) => slugify(p.name) === slugify(slug));
+
+  // As they were numbered in the notes, whatever moves meanwhile.
+  const was = new Map(next.pages.map((p) => [p.id, p.blocks]));
+  const now = new Map(next.pages.map((p) => [p.id, [...p.blocks]]));
+  const find = (ref: unknown) => {
+    const to = refTo(ref, open.slug);
+    const page = to && pageAt(to.slug);
+    return page ? { page: page.id, n: to.n, block: was.get(page.id)![to.n - 1] as Block | undefined } : null;
+  };
+
+  for (const [ref, given] of Object.entries(changes.set ?? {})) {
+    const at = find(ref);
+    if (!at?.block) continue;
+    const block = at.block;
+    const sent = site.pages.some((p) => p.id === at.page) ? siteToAiPage(site, at.page).blocks[at.n - 1] : { type: block.type };
+    now.set(at.page, now.get(at.page)!.map((b) => (b.id === block.id ? reworded(b, sent, given) : b)));
+  }
 
   // Placed by what each one follows, in the numbers Claude knows: 0 is the top.
-  const dropped = new Set((changes.drop ?? []).map((n) => was[n - 1]?.id));
-  const order: Block[] = [...blocks];
-  const placeAfter = (block: Block, after: number) => {
-    const anchor = after > 0 ? was[Math.min(after, was.length) - 1]?.id : undefined;
-    const at = anchor ? order.findIndex((b) => b.id === anchor) + 1 : 0;
-    order.splice(at, 0, block);
+  const placeAfter = (block: Block, page: string, after: number) => {
+    const list = now.get(page)!;
+    const before = was.get(page)!;
+    const anchor = after > 0 ? before[Math.min(after, before.length) - 1]?.id : undefined;
+    const at = anchor ? list.findIndex((b) => b.id === anchor) : -1;
+    // What it was to follow has gone to another page, so the end is nearest.
+    list.splice(anchor && at === -1 ? list.length : at + 1, 0, block);
   };
-  for (const [n, after] of Object.entries(changes.move ?? {}).reverse()) {
-    const at = order.findIndex((b) => b.id === was[Number(n) - 1]?.id);
-    if (at === -1 || Number(n) === after || !Number.isFinite(after)) continue;
-    const [moving] = order.splice(at, 1);
-    placeAfter(moving, after);
+  for (const [ref, to] of Object.entries(changes.move ?? {}).reverse()) {
+    const from = find(ref);
+    // A plain number is a place on the page the block is on.
+    const page = from && site.pages.find((p) => p.id === from.page);
+    const target = find(typeof to === "number" || /^\d+$/.test(to) ? `${page?.slug ?? open.slug}/${to}` : to);
+    if (!from?.block || !target || (from.page === target.page && from.n === target.n)) continue;
+    const list = now.get(from.page)!;
+    const at = list.findIndex((b) => b.id === from.block!.id);
+    if (at === -1) continue;
+    const [moving] = list.splice(at, 1);
+    placeAfter(moving, target.page, target.n);
   }
   // Backwards, so several after the same block come out in the order given.
   for (const given of (changes.add ?? []).slice(0, MAX_NEW).reverse()) {
-    const type = given.type as BlockType;
-    if (typeof type !== "string" || !Object.hasOwn(NAMED, type)) continue;
-    const cards = Array.isArray(given.cards) ? given.cards.filter(isRecord).map((card) => cardFrom(card)) : undefined;
-    const last = was.at(-1)?.type === "footer" ? was.length - 1 : was.length;
-    const after = Number(given.after ?? last);
-    placeAfter(blockFrom({ ...itemFrom(type, given), cards }), Number.isFinite(after) ? after : last);
+    const block = blockIn(given, blockFrom);
+    const page = given.page === undefined ? open : pageAt(slugIn(given.page));
+    if (!block || !page) continue;
+    const blocks = was.get(page.id)!;
+    const last = blocks.at(-1)?.type === "footer" && block.type !== "footer" ? blocks.length - 1 : blocks.length;
+    const after = given.after === undefined ? last : (refTo(given.after, page.slug)?.n ?? last);
+    placeAfter(block, page.id, after);
+  }
+
+  const dropped = new Set((changes.drop ?? []).map((ref) => find(ref)?.block?.id));
+  next = {
+    ...next,
+    pages: next.pages.map((p) => {
+      const blocks = now.get(p.id)!.filter((b) => !dropped.has(b.id));
+      const same = blocks.length === p.blocks.length && blocks.every((b, i) => b === p.blocks[i]);
+      return same ? p : { ...p, blocks };
+    }),
+  };
+
+  // Found before any is renamed, as Claude knows them all by their old addresses.
+  const asked = changes.pages ?? {};
+  const dropping = (asked.drop ?? []).map((slug) => site.pages.find((p) => p.slug === slugIn(slug))?.id);
+  const renaming = Object.entries(asked.rename ?? {}).map(([slug, name]) => [pageAt(slugIn(slug))?.id, name] as const);
+  const order = (asked.order ?? []).map((slug) => pageAt(slugIn(slug))?.id);
+  for (const id of dropping) if (id) next = withoutPage(next, id);
+  for (const [id, name] of renaming) if (id) next = renamePage(next, id, richToText(name).slice(0, 60));
+  if (order.length) {
+    // Any it forgot stay after the ones it named.
+    const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+    next = { ...next, pages: [...next.pages].sort((a, b) => place(a.id) - place(b.id)) };
   }
 
   const title = changes.title ? richToText(changes.title).trim().slice(0, 120) : "";
-  return {
-    ...site,
-    title: title || site.title,
-    theme: changes.theme ? themeFrom(site.theme, changes.theme) : site.theme,
-    pages: site.pages.map((p) => (p.id === pageId ? { ...p, blocks: order.filter((b) => !dropped.has(b.id)) } : p)),
-  };
+  if (title) next = { ...next, title };
+  if (changes.theme) next = { ...next, theme: themeFrom(next.theme, changes.theme) };
+  if (changes.settings) next = withSettings(next, changes.settings);
+  return keepFootersLast(next);
+}
+
+/** The page to show afterwards: the one it says, or else wherever it did something. */
+export function pageToOpen(before: Site, after: Site, changes: Changes, pageId: string): string {
+  const slug = changes.pages?.open && slugIn(changes.pages.open);
+  if (slug) {
+    const said =
+      after.pages.find((p) => p.slug === slug) ??
+      after.pages.find((p) => p.id === before.pages.find((b) => b.slug === slug)?.id) ??
+      after.pages.find((p) => slugify(p.name) === slugify(slug));
+    if (said) return said.id;
+  }
+  const wordsOn = (site: Site, id: string) => JSON.stringify(site.pages.find((p) => p.id === id)?.blocks);
+  const fresh = after.pages.find((p) => !before.pages.some((b) => b.id === p.id));
+  if (fresh) return fresh.id;
+  if (wordsOn(before, pageId) !== wordsOn(after, pageId) && after.pages.some((p) => p.id === pageId)) return pageId;
+  return after.pages.find((p) => wordsOn(before, p.id) !== wordsOn(after, p.id))?.id ?? pageId;
 }

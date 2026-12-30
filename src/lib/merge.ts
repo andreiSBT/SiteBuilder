@@ -129,23 +129,9 @@ export function mergeWhole(base: Site, theirs: Site, mine: Site): Site {
   return migrate({ ...merged, pages: taken });
 }
 
-/** Carry a change to one page (and the title and theme) onto the current site. */
-export function mergeSite(base: Site, theirs: Site, mine: Site, pageId: string): Site {
-  const pageIn = (site: Site) => site.pages.find((p) => p.id === pageId);
-  const was = pageIn(base);
-  const now = pageIn(theirs);
-  // The page has been deleted, or a different site opened, since the change
-  // was asked for. There's nothing left here for it to be about.
-  if (!was || !now || !pageIn(mine)) return mine;
-
-  return {
-    ...mine,
-    title: mergeValue(base.title, theirs.title, mine.title) as string,
-    theme: mergeValue(base.theme, theirs.theme, mine.theme) as Site["theme"],
-    pages: mine.pages.map((page) =>
-      page.id === pageId
-        ? { ...page, blocks: mergeBlocks(was.blocks, now.blocks, page.blocks) }
-        : page
-    ),
-  };
-}
+/**
+ * Carry a change onto the site as it is now. `mine` untouched if it's a different
+ * site by now, or the pages it was about have all gone.
+ */
+export const mergeChange = (before: Site, after: Site, mine: Site): Site =>
+  before.pages.some((page) => mine.pages.some((p) => p.id === page.id)) ? mergeWhole(before, after, mine) : mine;

@@ -64,6 +64,9 @@ half cents, so fifty cents a day was seven messages. Now `aiNotes.ts` boils it d
 - **It asks for the rest.** If Claude needs a block it only saw the start of, it answers
   `{"read":[3]}` and is asked again with that one in full. If it hands the cut words back
   instead, that counts as asking: using them would lose the rest of somebody's paragraph.
+- **The other pages by name only.** Each is listed with the kinds of block on it. Its words go along
+  when the message names it or means every page, or when Claude asks with `{"read":["menu"]}`. If it
+  changes a block it was never shown, that counts as asking too.
 - **Changes, not a new page.** The answer is `{"set":{"1":{"heading":"…"}},"say":"…"}`, by block
   number. `applyChanges()` leaves every other block as the very same object.
 - **Only what could matter.** A block's layout choices go along when the message is about how
@@ -71,7 +74,7 @@ half cents, so fifty cents a day was seven messages. Now `aiNotes.ts` boils it d
 - **A small model, told not to think for long.** It thinks before answering even when that's
   switched off, and that was most of the bill.
 
-A headline now takes about 2,300 tokens in and a few hundred out, for well under a tenth of a cent.
+A message now takes about 3,500 tokens in and under a thousand out, for about a tenth of a cent.
 About 700 of those are the Agent SDK's own, and there's no taking them out.
 
 What each block is and every choice it has is still written **from the block definitions
@@ -82,13 +85,33 @@ than Claude remembering what it wrote last time — so anything you typed by han
 counts, and the conversation can't drift away from what's actually on screen.
 
 You can keep typing while it thinks. The answer is about the page as it was when you asked,
-so `mergeSite()` (`src/lib/merge.ts`) compares that page, Claude's version and the one on
+so `mergeChange()` (`src/lib/merge.ts`) compares that site, Claude's version and the one on
 screen, and carries over only what Claude changed. If you both changed the same words, yours
 stay. **Undo** is the same merge backwards: it takes back what Blocky did and leaves
 anything you've changed yourself.
 
-The one thing it's told about the past is the last message and answer, clipped, which is enough
-for "no, darker".
+The one thing it's told about the past is the last three messages and answers, clipped, which is
+enough for "no, darker".
+
+### What it can do
+
+Blocks were all it knew, on the page in front of it. Now a block on another page is `"menu/2"`, and an
+answer can have `pages` in it (new ones with their blocks, new names, a new order, which to open, which
+to delete) and `settings` (the menu bar, dark colours, the language, the tab's emoji, the words for
+search engines). `{"move":{"3":"contact/1"}}` takes a form to a page made in the same answer.
+Renaming goes through `renamePage()` (`src/lib/pages.ts`), the same as doing it by hand, so buttons and
+links follow the page.
+
+It's told where everything in the app is, but it can't open, publish or save anything. It can put a
+button under its answer that opens the right window (`WINDOWS` in `blockyKnows.ts`), so the pressing
+is always done by a person.
+
+Training it, here, means writing better notes and trying them. I gave it 46 messages the way people
+write them ("i need a new page 4 opening hours n where we are") and checked the site afterwards, not
+the answer. It got 42 the first time. What was wrong was worth knowing: it put one part of an answer
+inside another, so `changesFrom()` moves it back; it said "here's the page" without opening it; it
+promised to do the other pages later, and there is no later; and it translated a whole site without
+saying what language it was now in, which `withLanguage()` does for it.
 
 Text is sent with its formatting tags intact and comes back through `sanitizeRich()`, so a
 word you bolded yourself stays bold through an edit that wasn't about it.
@@ -495,13 +518,24 @@ this browser by `src/lib/prefs.ts` and never put in a site.
 ### Your own pictures
 
 Choose one in the panel, or drop it on the page: onto an image to replace it, anywhere else
-to add one. The browser shrinks it first (`src/lib/uploadImage.ts`), which also removes the
+to add one. Or copy one anywhere and press ⌘V. It goes after the selected block, or in place of an
+image that still has its stand-in. The browser shrinks it first (`src/lib/uploadImage.ts`), which also removes the
 location a phone writes into its photos. GIFs go up as they are, or they'd stop moving.
 
 ```
 POST /api/image   → stores the picture, returns { url }
 GET  /image/<id>  → serves it
 ```
+
+"Copy image" puts the picture itself on the clipboard. Copying a piece of a page, or an image's
+address, only says where it is, and a browser won't read another site's picture. So `POST
+/api/image/web` fetches it and keeps a copy: showing it from where it was would work until they moved
+it. A server that fetches any address it's given can be pointed at things that aren't public, so
+`fetchPublic()` (`src/lib/publicFetch.ts`) has the connection itself check where a name leads, at
+every redirect.
+
+⌘V already pasted a copied block. Whichever was copied last is what's pasted: copying a block puts its
+words on the clipboard, which takes the picture off it.
 
 They're in the same private Blob store, under `images/<day>/`, rather than inside the
 project: `localStorage` holds about 5MB, which is one or two photos. What a file is gets

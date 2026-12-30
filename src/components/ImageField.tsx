@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { normalizeUrl } from "@/lib/blocks";
+import { readClipboard } from "@/lib/pastedPicture";
 import { uploadImage } from "@/lib/uploadImage";
 
 /** A picture: choose one, drop one, or paste an address. */
@@ -17,7 +18,7 @@ export default function ImageField({
   const [over, setOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const add = async (file: File | undefined) => {
+  const add = async (file: Blob | null | undefined) => {
     if (!file || busy) return;
     setBusy(true);
     setError(null);
@@ -31,7 +32,17 @@ export default function ImageField({
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div
+      className="flex flex-col gap-1.5"
+      onPaste={(e) => {
+        // The picture itself. An address goes in the box, as it always has.
+        const { file } = readClipboard(e.clipboardData);
+        if (!file) return;
+        e.preventDefault();
+        e.stopPropagation();
+        add(file);
+      }}
+    >
       <button
         type="button"
         disabled={busy}
@@ -83,7 +94,7 @@ export default function ImageField({
         autoComplete="off"
         className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
         value={value}
-        placeholder="or paste an address: https://…"
+        placeholder="or paste a picture or its address"
         aria-label="Picture address"
         spellCheck={false}
         onChange={(e) => onChange(e.target.value)}

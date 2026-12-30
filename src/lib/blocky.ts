@@ -1,10 +1,11 @@
 import { BLOCKS, FONT_OPTIONS } from "./blocks";
 import { hear, plainly, type Act } from "./blockyHears";
-import { ABOUT_ME, CANNOT, KNOWS } from "./blockyKnows";
+import { ABOUT_ME, CANNOT, KNOWS, type Window } from "./blockyKnows";
 import { briefOf, readBrief, writeBlock, writeProps, writeSite, writeTopic, type Brief } from "./blockyWrites";
 import { richToText, sanitizeRich } from "./sanitize";
-import { aboveFooter, keepFootersLast } from "./site";
-import type { Block, BlockType, Site, Theme } from "./types";
+import { renamePage, withoutPage } from "./pages";
+import { aboveFooter, keepFootersLast, newId, newPage } from "./site";
+import type { Block, BlockType, Page, Site, Theme } from "./types";
 
 /**
  * The part of Blocky that needs no language model.
@@ -34,6 +35,10 @@ export type Answer = {
   site?: Site;
   /** A block to bring into view. */
   show?: string;
+  /** A page to open. */
+  page?: string;
+  /** A window to offer a button to. */
+  open?: Window;
   /** They asked for the last change back. */
   undo?: boolean;
   /** The bits it didn't follow. */
@@ -42,7 +47,7 @@ export type Answer = {
   options?: string[];
 };
 
-type Step = { say: string; site?: Site; show?: string; undo?: boolean };
+type Step = Pick<Answer, "say" | "site" | "show" | "undo" | "page" | "open">;
 
 const COLOURS: Record<string, string> = {
   red: "#dc2626", crimson: "#be123c", burgundy: "#881337", maroon: "#7f1d1d", coral: "#e8604c",
@@ -140,6 +145,51 @@ function hexOf(word: string, from: Record<string, string>): string {
   return w.startsWith("#") ? w : from[w];
 }
 
+/** About the pages of the site, rather than what's on this one. */
+const ABOUT_PAGES = /\b(?:pages|(?:every|each|another|other|new|second|third|extra|separate|different|next|own|add an?|to the|on the|from the|to my|on my) (?:[\w&'-]+ ){0,2}page)\b/i;
+/** The one they're looking at, said any of the usual ways. */
+const THIS_PAGE = /\b(?:(?:top|bottom|end|start|rest|middle|side|background) of (?:the|this|my) page|(?:on|to|from) (?:the|this|my) (?:whole )?page)\b/gi;
+
+const TIDY_NAME = /^(?:the|my|our) | page$/gi;
+const pageCalled = (pages: Page[], name: string) => {
+  const plain = name.trim().replace(TIDY_NAME, "").toLowerCase();
+  return pages.find((p) => p.name.toLowerCase() === plain || p.name.toLowerCase() === name.trim().toLowerCase());
+};
+
+/** Opening, adding, renaming and deleting a page. Only when it's plain which one. */
+function pageStep({ site, canAsk }: Asked, text: string): Step | null {
+  let m = text.match(/^(?:go to|open|switch to|take me to|show me) (.+)$/i);
+  const wanted = m && pageCalled(site.pages, m[1]);
+  if (wanted) return { say: `Here's ${wanted.name}.`, page: wanted.id };
+
+  m = text.match(/^(?:rename|call|change the name of) (.+? page|(?:the |my )?page .+?) (?:to|as|into) (.+)$/i);
+  const old = m && pageCalled(site.pages, m[1].replace(/^(?:the |my )?page /i, ""));
+  if (m && old) {
+    const name = m[2].replace(/^["“']|["”']$/g, "").slice(0, 60);
+    return { say: `It's called ${name} now, and anything that linked to it still does.`, site: renamePage(site, old.id, name) };
+  }
+
+  m = text.match(/^(?:delete|remove|get rid of) (.+? page)$/i);
+  const going = m && pageCalled(site.pages, m[1]);
+  if (going) {
+    if (site.pages.length < 2) return { say: "It's the only page there is, so it has to stay. I can empty it, block by block." };
+    return { say: `${going.name} is gone. Undo brings it back.`, site: withoutPage(site, going.id) };
+  }
+
+  // Claude fills a new page with something worth reading, so it's left to do that.
+  if (canAsk) return null;
+  m = text.match(/^(?:add|make|create|i want|i need)(?: me)? (?:a |an )?(?:(?:new|another|extra|second|separate) )*page(?: (?:called|named|for|about|with) (.+))?$/i)
+    ?? text.match(/^(?:add|make|create)(?: me)? (?:a |an )(?:new )?([\w&' -]{2,30}) page$/i);
+  // "Make a page for my band" is the page that's there, unless it says another.
+  if (!m || (!/^add|\b(?:new|another|extra|second|separate|called|named)\b/i.test(text) && / (?:for|about|with) /i.test(text))) return null;
+  const words = (m[1] ?? "").replace(/^(?:the|my|our|a|an) /i, "").replace(/^["“']|["”']$/g, "").trim().slice(0, 40);
+  const name = words ? words[0].toUpperCase() + words.slice(1) : `Page ${site.pages.length + 1}`;
+  if (pageCalled(site.pages, name)) return { say: `There's a page called ${name} already.`, page: pageCalled(site.pages, name)!.id };
+  const heading: Block = { id: newId("heading"), type: "heading", props: { ...BLOCKS.heading.defaults(), text: sanitizeRich(name.replace(/&/g, "&amp;").replace(/</g, "&lt;")) } };
+  const page = newPage(name, site.pages, [heading]);
+  return { say: `${name} is there, with a heading to start it off. Tell me what goes on it.`, site: { ...site, pages: [...site.pages, page] }, page: page.id };
+}
+
 /** Is it dark enough that the words on it have to be light? */
 function isDark(hex: string): boolean {
   const n = parseInt(hex.slice(1), 16);
@@ -193,7 +243,7 @@ function step(asked: Asked, text: string, brief: Brief): Step | null {
   if (RULES.undo.test(text)) return { say: "Put back.", undo: true };
   if (isQuestion(text)) {
     const known = KNOWS.find((k) => k.ask.test(text));
-    return known ? { say: known.say } : null;
+    return known ? { say: known.say, open: known.open } : null;
   }
 
   if (RULES.page.test(text)) {
@@ -650,6 +700,15 @@ export function askBlocky(asked: Asked): Answer {
   const brief = briefOf(asked.site);
   if (asked.lastText && /^(?:(?:and |do (?:it|that) |even |a bit |once |try |one )*(?:again|more|another(?: one)?|once more|keep going)|(?:a bit |even )more)$/i.test(text)) {
     return askBlocky({ ...asked, text: asked.lastText, lastText: null });
+  }
+
+  const paged = pageStep(asked, text);
+  if (paged) return { ...paged, missed: [] };
+  // The patterns below only know this page, and would do it to the wrong one.
+  if (asked.canAsk) {
+    const plain = text.replace(THIS_PAGE, "");
+    const others = asked.site.pages.filter((p) => p.id !== asked.pageId).map((p) => `${p.name.toLowerCase()} page`);
+    if (ABOUT_PAGES.test(plain) || others.some((name) => plain.toLowerCase().includes(name))) return { say: "", missed: [text] };
   }
 
   const once = step(asked, text, brief);

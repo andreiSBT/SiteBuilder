@@ -61,6 +61,7 @@ const KEYS = [
   ["⌘Y", "Redo (⇧⌘Z works too)"],
   ["⌘S", "Save"],
   ["⌘C  ⌘X  ⌘V", "Copy, cut and paste a block, even into another site"],
+  ["⌘V", "Paste a picture you copied from anywhere"],
   ["⌘D", "Duplicate the selected block"],
   ["⌫", "Delete the selected block"],
   ["Esc", "Stop typing, or let go of the selected block"],

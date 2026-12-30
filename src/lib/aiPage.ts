@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BLOCK_ORDER, BLOCKS, BOX_KEYS, DEFAULT_THEME, FONT_OPTIONS, boxKey, cleanTheme, newBlock } from "./blocks";
 import { richToText, sanitizeRich } from "./sanitize";
-import { newId, slugify } from "./site";
+import { newId, newPage } from "./site";
 import type { Block, BlockType, Field, Page, Site, Theme } from "./types";
 
 /**
@@ -49,6 +49,8 @@ export const AiPageSchema = z.object({
   blocks: z.array(AiBlock),
   /** The rest of the theme. Checked by `themeFrom`. */
   theme: z.record(z.string(), z.unknown()).optional(),
+  /** The pages after the first, for a site that was asked to have some. */
+  pages: z.array(z.object({ name: z.string(), blocks: z.array(AiBlock) })).optional().catch(undefined),
   /** What Blocky says about it. Never part of the page. */
   reply: z.string().optional(),
 });
@@ -213,6 +215,11 @@ function toBlock(item: AiItem, trim: boolean): Block {
 /** A new one for a page that exists, so nothing in it is cut to length. */
 export const blockFrom = (item: AiItem) => toBlock(item, false);
 
+/** One for a page that's new altogether. */
+export const freshBlock = (item: AiItem) => toBlock(item, true);
+
+export const MAX_PAGES = 6;
+
 /** Turn what came back into a site the builder can actually open. */
 export function aiPageToSite(page: AiPage): Site {
   const blocks = page.blocks.slice(0, MAX_BLOCKS).map((item) => toBlock(item, true));
@@ -224,15 +231,21 @@ export function aiPageToSite(page: AiPage): Site {
   const home: Page = {
     id: newId("page"),
     name: "Home",
-    slug: slugify(title) === "page" ? "home" : "home",
+    slug: "home",
     blocks,
   };
+
+  const pages = [home];
+  for (const { name, blocks } of (page.pages ?? []).slice(0, MAX_PAGES)) {
+    const called = richToText(name).trim().slice(0, 60);
+    if (called) pages.push(newPage(called, pages, blocks.slice(0, MAX_BLOCKS).map(freshBlock)));
+  }
 
   return {
     title,
     theme: themeFrom({ ...DEFAULT_THEME, accent, font }, page.theme),
     nav: true,
-    pages: [home],
+    pages,
   };
 }
 
@@ -333,6 +346,7 @@ Answer with only JSON:
 {"title":"site name","accent":"#rrggbb, dark enough for white words","font":"…","theme":{…},"blocks":[{"type":"hero","heading":"…","look":{"height":"tall"}}],"reply":"one short, friendly sentence"}
 
 Leave sizes out: they suit the page as they come. Cards, gallery and form blocks have a title of their own, so no heading before one.
+Only if they ask for more pages, or name some: "pages":[{"name":"Menu","blocks":[…]}] for the ones after the first, 3-6 blocks each, starting with a heading. The menu between them makes itself. A button goes to one with #its-name-in-lower-case.
 5-9 blocks, hero first, footer last, in a shape that suits the subject: a restaurant wants its menu, a wedding the plan for the day. Choose colours, fonts, corners and looks together, so it feels like one design. Use image or gallery only if pictures are the whole point: the stand-ins are random landscapes.
 
 ${WRITING}`;

@@ -4,6 +4,25 @@
  * One list, used twice: matched against questions here, and handed to Claude as
  * facts, so the two can't tell people different things.
  */
+/** Windows Blocky can put a button to under its answer, and what the button says. */
+export const WINDOWS = {
+  publish: "Open Publish",
+  preview: "Open the preview",
+  settings: "Open Settings",
+  theme: "Open the Theme tab",
+  visitors: "Open Visitors",
+  versions: "Open Older versions",
+  messages: "Open Messages",
+  together: "Open Work together",
+  handover: "Open Hand it over",
+  download: "Download the site",
+  account: "Open your account",
+};
+export type Window = keyof typeof WINDOWS;
+
+/** Where everything is, in as few words as will do. Claude always gets this. */
+export const MAP = `Where things are: top bar: Home (all their sites, templates, Pricing), undo and redo, phone view, Preview, Publish. The ⋯ menu: Save, Save a copy, Download as a file, Open a file, Messages, Older versions, Visitors, Work together, Hand it over, Settings, account. Left: the pages (click to open, double-click to rename, drag to reorder), + Add page, blocks to add. Right: Block (choices of the block they clicked), Theme (logo, colours, fonts), you. On the page: click words to type, select words for bold, colour or a link, drag a block by its handle, drop a picture file on, paste a copied picture. Free: everything but logo, visitors, password, older versions (Plus), working together and handing over (Studio). Both cost nothing for now.`;
+
 /** Things people ask for that a page of blocks can't do, and the nearest thing that can. */
 export const CANNOT: { ask: RegExp; say: string }[] = [
   {
@@ -48,18 +67,20 @@ export const CANNOT: { ask: RegExp; say: string }[] = [
   },
   {
     ask: /\b((?:separate|another|new|second|extra|different|own|other) (?:\w+ )?pages?|pages? (?:just )?for (?:the |our |my )?\w+|add (?:a )?pages?)\b/i,
-    say: "I work on one page at a time. Press “+ Add page” at the top left to make another, then ask me to fill it.",
+    say: "Say “add a page called Menu” and I'll make it, or press “+ Add page” at the top left. Then ask me to fill it.",
   },
 ];
 
-export const KNOWS: { ask: RegExp; say: string }[] = [
+export const KNOWS: { ask: RegExp; say: string; open?: Window }[] = [
   {
     ask: /\b(publish|go(?:es)? live|live|online|(?:on|onto) the (?:internet|web|net)|out there|share (?:it|my|the)|web address|link to my)\b/i,
     say: "Press Publish at the top right. You get a short address straight away, and publishing again updates that same page.",
+    open: "publish",
   },
   {
     ask: /\b(domain|own (?:address|url))\b/i,
     say: "Publish also has options to put the site on your own Vercel or GitHub account, and a web address you own can be connected there.",
+    open: "publish",
   },
   {
     ask: /\b(undo|go back|get (?:it|that) back|mistake)\b/i,
@@ -72,10 +93,11 @@ export const KNOWS: { ask: RegExp; say: string }[] = [
   {
     ask: /\b(messages?|inbox|contact form|form)\b/i,
     say: "Add a Contact form block and publish. What people send turns up under Messages. You need to be signed in for that one.",
+    open: "messages",
   },
   {
     ask: /\b(pictures?|images?|photos?|upload)\b/i,
-    say: "Drop a picture file straight onto the page, or add an Image block and choose one in the Block tab.",
+    say: "Copy a picture anywhere on the web and press ⌘V or Ctrl+V on the page. You can also drop a picture file onto it, or add an Image block and choose one in the Block tab.",
   },
   {
     ask: /\b(move|reorder|drag|order)\b/i,
@@ -83,11 +105,12 @@ export const KNOWS: { ask: RegExp; say: string }[] = [
   },
   {
     ask: /\b(new page|another page|more pages|add (?:a )?pages?|pages)\b/i,
-    say: "Press “+ Add page” at the top left. The menu at the top of your site is made from your pages.",
+    say: "Press “+ Add page” at the top left, or say “add a page called Menu”. The menu at the top of your site is made from your pages.",
   },
   {
     ask: /\b(download|export|file)\b/i,
     say: "The ⋯ menu at the top right can download the whole site as one web page file. It opens here again too.",
+    open: "download",
   },
   {
     ask: /\b(links?|button go)\b/i,
@@ -124,10 +147,12 @@ KNOWS.unshift(
   {
     ask: /\b(google|search engines?|seo|people find|show up|findable|come up when)\b/i,
     say: "Once it's published, search engines can find it by themselves, though it can take days or weeks. In Settings you can write the description they show.",
+    open: "settings",
   },
   {
     ask: /\b(how many (?:people|visitors|views|customers)|visitors|views|stats|statistics|who(?:s| has|s been)? (?:visited|looked|seen|looking))\b/i,
     say: "Press the dots at the top, then Visitors. It shows how many people came each day and where they came from. It's part of Plus, which is free for now.",
+    open: "visitors",
   },
   {
     ask: /\b(slow|broken|not working|doesnt work|isnt working|wont (?:work|load|open|save|let)|keeps? (?:crashing|freezing)|bug|glitch\w*|stuck|frozen)\b/i,
@@ -140,18 +165,22 @@ KNOWS.unshift(
   {
     ask: /\b(phones?|mobile|tablet|ipad)\b/i,
     say: "Your site fits itself to phones on its own. The phone button at the top shows you how it'll look.",
+    open: "preview",
   },
   {
     ask: /\b(logo|favicon|icon)\b/i,
     say: "Open the Theme tab and choose your logo at the top. It's part of Plus, which is free for now. It goes at the top of every page and in the browser tab. Settings can put an emoji in the tab instead.",
+    open: "theme",
   },
   {
     ask: /\b(password\w*|lock (?:it|the|my)|only (?:my |some |certain )?(?:friends|family|people|members|guests) (?:can )?(?:see|open|get))\b/i,
     say: "Publish it, then press Published at the top and choose Password. Only people who know it can open the page. It's part of Plus, which is free for now.",
+    open: "publish",
   },
   {
     ask: /\b((?:older|old|earlier|previous|last) versions?|version history|how (?:it|the site|my site) (?:was|looked) (?:before|yesterday|last week|earlier)|(?:deleted|lost) (?:my|a|the) (?:whole )?(?:site|website)|(?:yesterday|last week)s? (?:version|one))\b/i,
     say: "Press the dots at the top, then Older versions, to go back to how it was in the last 30 days. A site you deleted is on the home page, under Deleted. Both are part of Plus, which is free for now.",
+    open: "versions",
   },
   {
     ask: /\b(who can see|private|secret|public|anyone (?:see|find)|everyone see|safe|steal|copy it)\b/i,
@@ -160,16 +189,19 @@ KNOWS.unshift(
   {
     ask: /\b((?:work|edit|do) (?:on )?(?:it |this )?(?:together|with)|my (?:friend|mate|brother|sister|wife|husband|partner|son|daughter|staff) (?:\w+ ){0,2}(?:edit|change|help|work)|two people|same time)\b/i,
     say: "Press the dots at the top, then Work together, and send them the link. Up to five people can work on a site. It's part of Studio, which is free for now. To give a site away for good, it's Hand it over, in the same place.",
+    open: "together",
   },
   {
     ask: /\b(other (?:computer|laptop|phone)|different (?:computer|laptop|phone)|(?:at|from) (?:home|work|school)|another (?:computer|device|laptop)|account|sign ?in|log ?in)\b/i,
     say: "Sign in, and your saved sites are there on any computer. Without that, they stay in this browser.",
+    open: "account",
   },
   {
     ask: /\b(delete (?:the|my) (?:whole )?(?:site|website|account)|take (?:it|the site) (?:down|offline)|unpublish|close (?:it|the site))\b/i,
     say: "To take a site off the internet, press Publish and take it down there. To delete it, use the ✕ on its card on the home page. It stays under Deleted for 30 days.",
+    open: "publish",
   },
 );
 
 export const ABOUT_ME =
-  "I can add, move and remove blocks, change colours, fonts and layout, and write words for your page. Try “add a contact form”, “make it dark green” or “move the questions up”.";
+  "I can add, move and remove blocks and pages, change colours, fonts and layout, and write words for your page. Try “add a contact form”, “make it dark green” or “move the questions up”.";

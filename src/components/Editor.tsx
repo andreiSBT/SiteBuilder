@@ -4,12 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BLOCKS, BLOCK_ORDER, FONT_OPTIONS, applyBox, blockDef, newBlock } from "@/lib/blocks";
 import { LOGO_HEIGHT, exportHtml, nightOf, previewHtml } from "@/lib/render";
 import { pageTouched } from "@/lib/history";
-import { uploadImage } from "@/lib/uploadImage";
-import { copyText } from "@/lib/clipboard";
 import { recallKey, updateLiveSite } from "@/lib/liveClient";
 import { addressOf, noLongerAt, publishedTo } from "@/lib/published";
 import { richToText, sanitizeRich } from "@/lib/sanitize";
-import { aboveFooter, emptySite, migrate, newId, newPage, projectFromHtml, uniqueSlug } from "@/lib/site";
+import { aboveFooter, emptySite, migrate, newId, newPage, projectFromHtml } from "@/lib/site";
 import type { Block, BlockType, Field, Page, Site } from "@/lib/types";
 import {
   borrowsInbox,
@@ -71,6 +69,10 @@ import ShareDialog from "./ShareDialog";
 import InviteDialog from "./InviteDialog";
 import { forgetInvite, takeInvite } from "@/lib/shareClient";
 import { mergeWhole } from "@/lib/merge";
+import { renamePage, withoutPage } from "@/lib/pages";
+import type { Window } from "@/lib/blockyKnows";
+import { copyText } from "@/lib/clipboard";
+import { keepPicture, pictureIn, readClipboard, type Pasted, type Picture } from "@/lib/pastedPicture";
 import type { PaidPlan } from "@/lib/plans";
 
 const STORAGE_KEY = SITE_KEY;
@@ -135,17 +137,8 @@ function setByPath(props: Block["props"], path: string, value: unknown): Block["
   return { ...props, [key]: list };
 }
 
-/** Replace one link target everywhere in a props tree (used when a slug changes). */
-function rewriteLinks(value: unknown, from: string, to: string): unknown {
-  if (typeof value === "string") return value === from ? to : value;
-  if (Array.isArray(value)) return value.map((v) => rewriteLinks(v, from, to));
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, rewriteLinks(v, from, to)])
-    );
-  }
-  return value;
-}
+/** The picture a new image block comes with. */
+const STAND_IN = BLOCKS.image.defaults().src;
 
 export default function Editor() {
   const { site, setSite, followSite, openSite, opened, undoTo, redoTo, stepBack, stepForward } = useHistory(emptySite);
@@ -589,13 +582,22 @@ export default function Editor() {
     [site, undoTo, redoTo, stepBack, stepForward]
   );
 
-  /** A picture dropped on the page: into the image it landed on, or a new one. */
+  /** Scroll the page to a block. `soon` waits for the page to be drawn with it on. */
+  const showBlock = useCallback((id: string, soon: boolean) => {
+    if (soon) showWhenDrawn.current = id;
+    else previewFrame.current?.contentWindow?.postMessage({ type: "sb:cmd", cmd: "reveal", value: id }, "*");
+  }, []);
+
+  /**
+   * A picture dropped on the page goes into the image it landed on, or after whatever
+   * else it landed on. `alwaysNew` is for one that mustn't take another's place.
+   */
   const pageId = activePage?.id;
   const addPicture = useCallback(
-    async (file: Blob, blockId: string | null) => {
+    async (file: Picture, blockId: string | null, alwaysNew = false) => {
       setAddingPicture(true);
       try {
-        const src = await uploadImage(file);
+        const src = await keepPicture(file);
         const fresh = newBlock("image");
         // The default description is of the default picture.
         fresh.props = { ...fresh.props, src, alt: "" };
@@ -605,7 +607,7 @@ export default function Editor() {
             if (page.id !== pageId) return page;
             const at = page.blocks.findIndex((b) => b.id === blockId);
             const next = [...page.blocks];
-            if (next[at]?.type === "image") {
+            if (next[at]?.type === "image" && !alwaysNew) {
               next[at] = { ...next[at], props: { ...next[at].props, src } };
             } else {
               next.splice(at === -1 ? next.length : at + 1, 0, fresh);
@@ -613,6 +615,10 @@ export default function Editor() {
             return { ...page, blocks: next };
           }),
         }));
+        if (alwaysNew) {
+          setSelectedId((was) => (was === blockId ? fresh.id : was));
+          showBlock(fresh.id, true);
+        }
       } catch (e) {
         dialog.alert({
           title: "That picture didn't go on",
@@ -622,7 +628,7 @@ export default function Editor() {
         setAddingPicture(false);
       }
     },
-    [pageId, setSite, dialog]
+    [pageId, setSite, dialog, showBlock]
   );
 
   // A file dropped just outside the page would otherwise be opened by the
@@ -845,12 +851,6 @@ export default function Editor() {
   const selected = blocks.find((b) => b.id === selectedId) ?? null;
   const selectedIndex = blocks.findIndex((b) => b.id === selectedId);
 
-  /** Scroll the page to a block. `soon` waits for the page to be drawn with it on. */
-  const showBlock = useCallback((id: string, soon: boolean) => {
-    if (soon) showWhenDrawn.current = id;
-    else previewFrame.current?.contentWindow?.postMessage({ type: "sb:cmd", cmd: "reveal", value: id }, "*");
-  }, []);
-
   // ---- block operations ----
 
   const addBlock = (type: BlockType) => {
@@ -926,6 +926,8 @@ export default function Editor() {
   const copyBlock = (block: Block): boolean => {
     try {
       localStorage.setItem(COPIED_KEY, JSON.stringify(block));
+      // Pasting uses whichever was copied last, so a picture from before has to go.
+      copyText(blockLabel(block));
       return true;
     } catch {
       return false;
@@ -975,6 +977,22 @@ export default function Editor() {
       return { ...page, blocks: next };
     });
 
+  /** Blocky offers these as a button, so it's always the person who opens one. */
+  const openWindow = (window: Window) => {
+    if (window === "publish") setShowPublish(true);
+    else if (window === "preview") setShowPreview(true);
+    else if (window === "settings") setShowSettings(true);
+    else if (window === "visitors") setShowVisitors(true);
+    else if (window === "versions") setShowVersions(true);
+    else if (window === "together") setSharing("join");
+    else if (window === "handover") setSharing(owner ? "join" : "hand");
+    else if (window === "theme") setTab("theme");
+    else if (window === "download") download();
+    else if (!user) signIn();
+    else if (window === "messages") setShowInbox(true);
+    else setShowAccount(true);
+  };
+
   // ---- page operations ----
 
   const addPage = () => {
@@ -1005,29 +1023,6 @@ export default function Editor() {
     setSelectedId(null);
   };
 
-  const renamePage = (id: string, name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setSite((s) => {
-      const current = s.pages.find((p) => p.id === id);
-      if (!current) return s;
-      const slug = uniqueSlug(trimmed, s.pages, id);
-      const renamed = s.pages.map((p) => (p.id === id ? { ...p, name: trimmed, slug } : p));
-      if (slug === current.slug) return { ...s, pages: renamed };
-      // Any button pointing at the old slug should follow the page.
-      return {
-        ...s,
-        pages: renamed.map((p) => ({
-          ...p,
-          blocks: p.blocks.map((b) => ({
-            ...b,
-            props: rewriteLinks(b.props, `#${current.slug}`, `#${slug}`) as Block["props"],
-          })),
-        })),
-      };
-    });
-  };
-
   const deletePage = async (id: string) => {
     const target = site.pages.find((p) => p.id === id);
     if (!target || site.pages.length < 2) return;
@@ -1041,7 +1036,7 @@ export default function Editor() {
       });
       if (!ok) return;
     }
-    setSite((s) => ({ ...s, pages: s.pages.filter((p) => p.id !== id) }));
+    setSite((s) => withoutPage(s, id));
     if (activePageId === id) setSelectedId(null);
   };
 
@@ -1151,7 +1146,6 @@ export default function Editor() {
     const press = (what: unknown) => {
       if (covered) return;
       if (what === "save") saveToApp();
-      else if (what === "paste") pasteBlock();
       else if (!selected) return;
       else if (what === "duplicate") duplicateBlock(selected.id);
       else if (what === "delete") askRemoveBlock(selected);
@@ -1177,8 +1171,6 @@ export default function Editor() {
       if (command && key === "d") {
         e.preventDefault();
         press("duplicate");
-      } else if (command && key === "v") {
-        press("paste");
       } else if (command && (key === "c" || key === "x") && (!words || words.isCollapsed)) {
         press(key === "c" ? "copy" : "cut");
       } else if (key === "escape") {
@@ -1187,13 +1179,43 @@ export default function Editor() {
         press("delete");
       }
     };
+    const paste = (pasted: Pasted, blockId: string | null) => {
+      if (covered || addingPicture) return;
+      const picture = pictureIn(pasted);
+      if (!picture) return blockId ? undefined : pasteBlock();
+      const at = blockId ?? selectedId;
+      const there = activePage?.blocks.find((b) => b.id === at);
+      // Only a stand-in gives way: two pasted one after the other are two pictures.
+      const waiting = there?.type === "image" && (!there.props.src || there.props.src === STAND_IN);
+      addPicture(picture, at, !waiting);
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]")) return;
+      e.preventDefault();
+      paste(readClipboard(e.clipboardData), null);
+    };
+    // Safari only pastes outside a text box on a page that says it wants it.
+    const onBeforePaste = (e: Event) => {
+      if (!(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]"))) e.preventDefault();
+    };
     const onMessage = (e: MessageEvent) => {
-      if (e.data?.type !== "sb:key" || e.source !== previewFrame.current?.contentWindow) return;
-      press(e.data.press);
+      if (e.source !== previewFrame.current?.contentWindow) return;
+      if (e.data?.type === "sb:key") press(e.data.press);
+      else if (e.data?.type === "sb:paste") {
+        const { file, html, text, block } = e.data;
+        paste(
+          { file: file instanceof Blob ? file : null, html: String(html ?? ""), text: String(text ?? "") },
+          typeof block === "string" ? block : null
+        );
+      }
     };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("paste", onPaste);
+    window.addEventListener("beforepaste", onBeforePaste);
     window.addEventListener("message", onMessage);
     return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("beforepaste", onBeforePaste);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("message", onMessage);
     };
@@ -2005,7 +2027,7 @@ export default function Editor() {
                         data-native-undo
                         defaultValue={page.name}
                         onBlur={(e) => {
-                          renamePage(page.id, e.target.value);
+                          setSite((s) => renamePage(s, page.id, e.target.value));
                           setRenamingId(null);
                         }}
                         onKeyDown={(e) => {
@@ -2213,8 +2235,14 @@ export default function Editor() {
                 site={site}
                 pageId={activePage?.id ?? ""}
                 selected={selected}
+                published={!!live || Object.values(site.published ?? {}).some((p) => !p.down)}
                 onRevised={setSite}
                 onShow={showBlock}
+                onPage={(id) => {
+                  setActivePageId(id);
+                  setSelectedId(null);
+                }}
+                onOpen={openWindow}
               />
             </div>
             <div className={tab === "blocky" ? "hidden" : "flex-1 overflow-y-auto p-3.5"}>

@@ -60,6 +60,8 @@ src/lib/dragBlocks.ts       ditto — dragging blocks up and down the page
 src/lib/dropPictures.ts     ditto — dropping a picture file on the page
 src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
 src/lib/aiNotes.ts    what Claude is told about a page, and carrying out its answer
+src/lib/pages.ts       renaming and deleting a page, for the editor and Blocky alike
+src/lib/pastedPicture.ts    finding the picture in what was pasted
 src/lib/kept.ts       older versions and deleted sites, in IndexedDB
 src/lib/siteLock.ts   the password on a published page, kept on its first line
 src/lib/history.ts    undo and redo; src/lib/merge.ts puts AI edits onto a changed page
@@ -78,6 +80,9 @@ on the way in from the editor *and* again on the way out when rendering. A new b
 `toHtml` uses `richToHtml()` for rich fields and `esc()` / `escUrl()` for everything else —
 never string-interpolate a prop straight into HTML.
 
+**An address somebody typed is fetched with `fetchPublic()`**, never plain `fetch()`, whenever what comes
+back is kept or shown. It's what stops the server being sent to private ones.
+
 **Never rebuild the preview document while someone is typing in it.** Replacing `srcDoc`
 throws the caret to the start. Edits arriving from the frame skip exactly one rebuild, and
 selecting a block moves the outline by `postMessage` rather than re-rendering.
@@ -86,7 +91,7 @@ selecting a block moves the outline by `postMessage` rather than re-rendering.
 there adds a step to the browser's history, and Back stops leaving the editor.
 
 **The preview is sandboxed and the app cannot reach into it.** The two halves talk by
-`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:history`, `sb:key`, `sb:ready` and `sb:file` come out, `sb:cmd` goes in.
+`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:history`, `sb:key`, `sb:ready`, `sb:file` and `sb:paste` come out, `sb:cmd` goes in.
 `allow-popups` and `allow-modals` are deliberately not granted. Anything that drags must
 bracket itself with `sb:dragging`, or the app will replace the document mid-drag and take
 away the handle the pointer is holding.
@@ -167,7 +172,7 @@ Claude: it turns clues into requests `blocky.ts` knows. Try changes to it on mes
 If the app changes, change what `blockyKnows.ts` says about it.
 
 Two routes — `api/ai/page` (write a site from a description) and `api/ai/edit` (change the
-page on screen). Both use `@anthropic-ai/claude-agent-sdk`, **not** the API SDK: a Pro or
+site, starting from the page on screen). Both use `@anthropic-ai/claude-agent-sdk`, **not** the API SDK: a Pro or
 Max plan includes an Agent SDK credit but not API access, so this spends credit rather than
 becoming a bill.
 
@@ -181,6 +186,8 @@ becoming a bill.
   low effort. `aiNotes.ts` sends notes on the page, not the page, and takes back only changes.
   Before adding a line to either prompt, ask what it saves, and send it only when it could matter.
 - Anything cut short in the notes ends in `[…]`, and must never be written back to a block.
+- Claude can change any page: `3` is a block on the open one, `"menu/3"` on another. `showMore()` stops it
+  changing one it hasn't been shown. It never opens or publishes anything: it offers a button (`WINDOWS`).
 - Replies are read by `jsonIn()`, checked with zod, and carried out by `applyChanges()`, which
   leaves whatever wasn't mentioned as the same object. A field Claude invents is ignored.
 - The edit route is **stateless on purpose**: every message is about the page as it stands, so

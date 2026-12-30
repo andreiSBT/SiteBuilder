@@ -87,7 +87,6 @@ export function inlineEditorScript(): string {
     else if (command && key === "k") press = "link";
     else if (!fieldOf(e.target)) {
       if (command && key === "d") press = "duplicate";
-      else if (command && key === "v") press = "paste";
       // Words picked out on the page are what somebody means to copy.
       else if (command && (key === "c" || key === "x")) {
         if (words && !words.isCollapsed) return;
@@ -101,13 +100,33 @@ export function inlineEditorScript(): string {
     parent.postMessage({ type: "sb:key", press: press }, "*");
   });
 
+  // Safari only pastes outside a text box on a page that says it wants it.
+  document.addEventListener("beforepaste", function (e) { e.preventDefault(); });
+
   document.addEventListener("paste", function (e) {
     var field = fieldOf(e.target);
-    if (!field) return;
-    // Paste the words, not the source site's markup.
+    var data = e.clipboardData || window.clipboardData;
     e.preventDefault();
-    var text = (e.clipboardData || window.clipboardData).getData("text/plain");
-    document.execCommand("insertText", false, text);
+    var text = data.getData("text/plain");
+    var file = null;
+    for (var i = 0; i < data.files.length && !file; i++) {
+      if (data.files[i].type.indexOf("image/") === 0) file = data.files[i];
+    }
+    // A copied picture can bring its address along as words, and a spreadsheet
+    // brings a picture of its cells. Only the first is meant as a picture.
+    if (field && (!file || (text && !/^\\s*(https?|file):\\S+\\s*$/i.test(text)))) {
+      // Paste the words, not the source site's markup.
+      document.execCommand("insertText", false, text);
+      return;
+    }
+    var block = field && field.closest("[data-block-id]");
+    parent.postMessage({
+      type: "sb:paste",
+      file: file,
+      html: data.getData("text/html"),
+      text: text,
+      block: block ? block.getAttribute("data-block-id") : null
+    }, "*");
   });
 
   // ---- what the caret is sitting in ----
