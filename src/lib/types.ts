@@ -71,7 +71,13 @@ export type Site = {
   shareImage?: string;
   /** Where the contact form sends to: the id of an inbox in somebody's account. */
   inbox?: string;
-  /** An emoji for the browser tab. */
+  /** A picture at the top of every page, in place of the name. */
+  logo?: string;
+  /** How tall it is, in px. */
+  logoHeight?: number;
+  /** Keep the name as well, next to the logo. */
+  logoName?: boolean;
+  /** An emoji for the browser tab. Without one, it's the logo. */
   icon?: string;
   /** What it's written in, as in <html lang>. English if missing. */
   lang?: string;

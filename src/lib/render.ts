@@ -40,6 +40,7 @@ export function siteCss(site: Site): string {
   const headingFont = FONT_STACKS[t.headingFont] ?? font;
   const pad = Math.min(80, Math.max(4, Number(t.spacing) || 28));
   const leading = Math.min(260, Math.max(100, Number(t.lineHeight) || 160)) / 100;
+  const logoHeight = Math.min(120, Math.max(16, Number(site.logoHeight) || LOGO_HEIGHT));
   return `:root {
   --accent: ${t.accent};
   --bg: ${t.bg};
@@ -282,7 +283,13 @@ body:has(.page:not([hidden]) .site-footer--bottom) .page:not([hidden]) { flex: 1
   gap: 20px;
   flex-wrap: wrap;
 }
-.nav-brand { font-weight: 700; text-decoration: none; color: var(--text); margin-right: auto; }
+.nav-brand { font-weight: 700; text-decoration: none; color: var(--text); margin-right: auto; }${
+    logoUrl(site)
+      ? `
+.nav-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.nav-brand img { display: block; height: ${logoHeight}px; width: auto; max-width: 100%; min-width: 0; object-fit: contain; object-position: left; }`
+      : ""
+  }
 .site-nav nav { display: flex; gap: 18px; flex-wrap: wrap; }
 .site-nav nav a {
   text-decoration: none;
@@ -330,9 +337,30 @@ function pageBlocks(page: Page, site: Site, withIds: boolean): string {
     .join("\n");
 }
 
-/** The nav bar, shown only when there's more than one page to move between. */
+export const LOGO_HEIGHT = 40;
+
+/** The logo's address, or nothing if it hasn't got one that a picture can use. */
+function logoUrl(site: Site): string {
+  const url = normalizeUrl(site.logo);
+  return /^(#|mailto:|tel:)/i.test(url) ? "" : url;
+}
+
+/** What's at the left of the bar: the logo, the name, or both. */
+function brandHtml(site: Site): string {
+  const logo = logoUrl(site);
+  if (!logo) return esc(site.title);
+  // Said once: a screen reader would otherwise read the name twice.
+  const alt = site.logoName ? "" : site.title || "Home";
+  return `<img src="${esc(logo)}" alt="${esc(alt)}">${site.logoName ? `<span>${esc(site.title)}</span>` : ""}`;
+}
+
+/**
+ * The bar across the top. The links are only there when there's more than one
+ * page to move between, but a logo is worth a bar of its own.
+ */
 function navHtml(site: Site, activeSlug: string): string {
-  if (!site.nav || site.pages.length < 2) return "";
+  const linked = site.nav && site.pages.length > 1;
+  if (!site.pages.length || (!linked && !logoUrl(site))) return "";
   const links = site.pages
     .map(
       (p) =>
@@ -343,10 +371,14 @@ function navHtml(site: Site, activeSlug: string): string {
     .join("\n        ");
   return `<header class="site-nav">
     <div class="nav-inner">
-      <a class="nav-brand" href="#${esc(site.pages[0].slug)}">${esc(site.title)}</a>
+      <a class="nav-brand" href="#${esc(site.pages[0].slug)}">${brandHtml(site)}</a>${
+        linked
+          ? `
       <nav>
         ${links}
-      </nav>
+      </nav>`
+          : ""
+      }
     </div>
   </header>
 `;
@@ -471,6 +503,8 @@ function aboutTags(site: Site): string {
   if (icon) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">${esc(icon)}</text></svg>`;
     tags.push(`<link rel="icon" href="data:image/svg+xml,${esc(encodeURIComponent(svg))}">`);
+  } else if (logoUrl(site)) {
+    tags.push(`<link rel="icon" href="${esc(logoUrl(site))}">`);
   }
   return tags.join("\n");
 }

@@ -14,7 +14,7 @@ const SITE_FIELDS: Field[] = [
   { key: "title", label: "Name", type: "text" },
   { key: "description", label: "Describe the site in a sentence", type: "textarea" },
   { key: "shareImage", label: "Picture for shared links", type: "image" },
-  { key: "icon", label: "Emoji for the browser tab", type: "text" },
+  { key: "icon", label: "Emoji for the browser tab (instead of your logo)", type: "text" },
   { key: "lang", label: "Language it's written in", type: "select", options: LANGUAGES },
 ];
 

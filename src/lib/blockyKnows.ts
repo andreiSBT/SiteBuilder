@@ -143,7 +143,7 @@ KNOWS.unshift(
   },
   {
     ask: /\b(logo|favicon|icon)\b/i,
-    say: "Add an Image block and choose your logo in the Block tab, or drop the file onto the page. The little picture in the browser tab is in Settings.",
+    say: "Open the Theme tab and choose your logo at the top. It goes at the top of every page and in the browser tab. Settings can put an emoji in the tab instead.",
   },
   {
     ask: /\b(who can see|private|secret|public|anyone (?:see|find)|everyone see|safe|steal|copy it)\b/i,

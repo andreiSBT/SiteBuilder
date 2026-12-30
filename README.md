@@ -509,6 +509,16 @@ The address points at wherever the builder was running. A picture added on
 `localhost` **won't show for anyone else**, so add pictures on the deployed one.
 `vercel blob del images/…` removes one; copies can stay cached for a week.
 
+### Your logo
+
+At the top of the **Theme** tab. It takes the place of the site's name in the bar at the top,
+or sits next to it if you tick the box, and clicking it goes to the first page. A site with
+one page has no menu, so no bar either, until it has a logo: then it gets one with nothing
+else in it. It's also the picture in the browser tab, unless Settings has an emoji.
+
+Logos often come as SVG files, which can't be stored for the reason above. The browser draws
+one as an ordinary picture first, 1000 pixels along its longest side.
+
 ### Preview no longer jumps to the top
 
 Any change the frame didn't make itself replaces the whole preview document, and a fresh
@@ -898,7 +908,7 @@ yoursite.html#about    -> the About page
 ```
 
 The browser back button works, and a nav bar is generated automatically once you have
-two or more pages (switch it off with the checkbox).
+two or more pages (switch it off with the checkbox). A logo stays when the menu is off.
 
 Any "Goes to" field on a button, hero, or footer link is a **dropdown of your pages** —
 picking one stores `#slug`. Rename a page and every link pointing at it is rewritten to

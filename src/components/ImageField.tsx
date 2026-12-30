@@ -59,6 +59,15 @@ export default function ImageField({
         )}
         {busy ? "Adding…" : value ? "Change picture" : "Choose a picture, or drop one here"}
       </button>
+      {value && !busy && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          className="self-start text-[11px] font-medium text-slate-500 transition hover:text-rose-600"
+        >
+          Remove picture
+        </button>
+      )}
       <input
         ref={picker}
         autoComplete="off"

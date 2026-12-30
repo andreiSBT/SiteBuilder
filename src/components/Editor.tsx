@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BLOCKS, BLOCK_ORDER, FONT_OPTIONS, applyBox, blockDef, newBlock } from "@/lib/blocks";
-import { exportHtml, previewHtml } from "@/lib/render";
+import { LOGO_HEIGHT, exportHtml, previewHtml } from "@/lib/render";
 import { pageTouched } from "@/lib/history";
 import { uploadImage } from "@/lib/uploadImage";
 import { copyText } from "@/lib/clipboard";
@@ -59,6 +59,11 @@ const CURRENT_KEY = "sitebuilder:current-project:v1";
 const UNTOUCHED_KEY = "sitebuilder:untouched:v1";
 /** The last block copied. Kept here so it can be pasted into another site. */
 const COPIED_KEY = "sitebuilder:copied-block:v1";
+
+const LOGO_FIELD: Field[] = [{ key: "logo", label: "Your logo", type: "image" }];
+const LOGO_SIZE: Field[] = [
+  { key: "logoHeight", label: "Logo height", type: "number", min: 20, max: 120, step: 2 },
+];
 
 const THEME_FIELDS: Field[] = [
   { key: "accent", label: "Accent colour", type: "color" },
@@ -1859,6 +1864,32 @@ export default function Editor() {
             <div className={tab === "blocky" ? "hidden" : "flex-1 overflow-y-auto p-3.5"}>
               {tab === "theme" ? (
                 <>
+                  <div className="mb-4 border-b border-slate-100 pb-4">
+                    <FieldList
+                      fields={site.logo ? [...LOGO_FIELD, ...LOGO_SIZE] : LOGO_FIELD}
+                      values={{ ...site, logoHeight: site.logoHeight ?? LOGO_HEIGHT }}
+                      onChange={(key, value) => setSite((s) => ({ ...s, [key]: value || undefined }))}
+                    />
+                    {site.logo && (
+                      <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          autoComplete="off"
+                          checked={!!site.logoName}
+                          onChange={(e) => {
+                            const logoName = e.target.checked || undefined;
+                            setSite((s) => ({ ...s, logoName }));
+                          }}
+                          className="accent-indigo-600"
+                        />
+                        Show the site&apos;s name next to it
+                      </label>
+                    )}
+                    <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+                      Goes at the top of every page, and in the browser tab unless Settings has an
+                      emoji for that.
+                    </p>
+                  </div>
                   <FieldList
                     fields={THEME_FIELDS}
                     values={site.theme as unknown as Record<string, unknown>}
