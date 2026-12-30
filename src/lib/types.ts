@@ -77,6 +77,8 @@ export type Site = {
   logoHeight?: number;
   /** Not on the pages: only in the browser tab. */
   logoHidden?: boolean;
+  /** Without a logo on the pages, leave the name out of the menu too. */
+  nameHidden?: boolean;
   /** Keep the name as well, next to the logo. */
   logoName?: boolean;
   /** An emoji for the browser tab. Without one, it's the logo. */

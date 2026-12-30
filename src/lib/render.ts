@@ -290,7 +290,7 @@ body:has(.page:not([hidden]) .site-footer--bottom) .page:not([hidden]) { flex: 1
 .nav-brand img { display: block; height: ${logoHeight}px; width: auto; max-width: 100%; min-width: 0; object-fit: contain; object-position: left; }`
       : ""
   }
-.site-nav nav { display: flex; gap: 18px; flex-wrap: wrap; }
+.site-nav nav { display: flex; gap: 18px; flex-wrap: wrap; margin-left: auto; }
 .site-nav nav a {
   text-decoration: none;
   color: var(--muted);
@@ -348,10 +348,10 @@ function logoUrl(site: Site): string {
 /** The same, where it's wanted on the pages themselves. */
 const logoOnPage = (site: Site) => (site.logoHidden ? "" : logoUrl(site));
 
-/** What's at the left of the bar: the logo, the name, or both. */
+/** What's at the left of the bar: the logo, the name, both, or nothing. */
 function brandHtml(site: Site): string {
   const logo = logoOnPage(site);
-  if (!logo) return esc(site.title);
+  if (!logo) return site.nameHidden ? "" : esc(site.title);
   // Said once: a screen reader would otherwise read the name twice.
   const alt = site.logoName ? "" : site.title || "Home";
   return `<img src="${esc(logo)}" alt="${esc(alt)}">${site.logoName ? `<span>${esc(site.title)}</span>` : ""}`;
@@ -372,9 +372,14 @@ function navHtml(site: Site, activeSlug: string): string {
         }>${esc(p.name)}</a>`
     )
     .join("\n        ");
+  const brand = brandHtml(site);
   return `<header class="site-nav">
-    <div class="nav-inner">
-      <a class="nav-brand" href="#${esc(site.pages[0].slug)}">${brandHtml(site)}</a>${
+    <div class="nav-inner">${
+      brand
+        ? `
+      <a class="nav-brand" href="#${esc(site.pages[0].slug)}">${brand}</a>`
+        : ""
+    }${
         linked
           ? `
       <nav>

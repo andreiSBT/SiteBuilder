@@ -1963,6 +1963,22 @@ export default function Editor() {
                         </button>
                       </>
                     )}
+                    {/* The name is only in the menu, and a logo takes its place there. */}
+                    {site.nav && site.pages.length > 1 && (!site.logo || site.logoHidden) && (
+                      <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          autoComplete="off"
+                          checked={!site.nameHidden}
+                          onChange={(e) => {
+                            const nameHidden = !e.target.checked || undefined;
+                            setSite((s) => ({ ...s, nameHidden }));
+                          }}
+                          className="accent-indigo-600"
+                        />
+                        Show the site&apos;s name in the menu
+                      </label>
+                    )}
                   </div>
                   <FieldList
                     fields={THEME_FIELDS}

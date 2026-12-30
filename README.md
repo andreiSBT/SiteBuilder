@@ -518,7 +518,8 @@ At the top of the **Theme** tab. It takes the place of the site's name in the ba
 or sits next to it if you tick the box, and clicking it goes to the first page. A site with
 one page has no menu, so no bar either, until it has a logo: then it gets one with nothing
 else in it. It's also the picture in the browser tab, unless Settings has an emoji. Untick *Show it
-at the top of the pages* and the tab is the only place it's used.
+at the top of the pages* and the tab is the only place it's used. The name goes back in the menu then, unless you
+untick that as well, which leaves only the links.
 
 Logos often come as SVG files, which can't be stored for the reason above. The browser draws
 one as an ordinary picture first, 1000 pixels along its longest side.
