@@ -673,7 +673,10 @@ want it in the real export too.
 
 Choosing the other kind replaces the link, and the box says so before you do. The Sitebuilder page
 is taken down by itself. A page on your own account can only be deleted there, so it says that
-instead. `src/lib/published.ts` holds the rule. Sites from before it can have several links on
+instead. **The new link is looked at before the old one goes** (`lookAt()`). An address you paste has
+to have a page at it, or nothing changes and you're told why. A new page on Vercel or GitHub gets half
+a minute to come up; if it hasn't, the old one is left for you to take down. A site that refuses
+to be checked (a 403, say) counts as there. `src/lib/published.ts` holds the rule. Sites from before it can have several links on
 record: the newest of their own is shown, and an older Sitebuilder one is offered up to take down.
 
 There used to be a third kind, with the whole site packed into the link itself. It was a frozen

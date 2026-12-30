@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { normalizeUrl } from "@/lib/blocks";
 import { copyText } from "@/lib/clipboard";
-import { createLiveSite, lockLiveSite, recallKey, removeLiveSite } from "@/lib/liveClient";
+import { createLiveSite, lockLiveSite, lookAt, recallKey, removeLiveSite } from "@/lib/liveClient";
 import { timeAgo } from "@/lib/projects";
 import { addressOf } from "@/lib/published";
 import { projectSlug } from "@/lib/publishShared";
@@ -44,6 +44,15 @@ const input =
 const plain = "text-[13px] font-medium text-slate-600 hover:text-slate-900 hover:underline disabled:opacity-40";
 
 const bare = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+
+/** A host can take a moment to put a new page up. */
+async function comesUp(url: string): Promise<boolean> {
+  for (let tries = 0; tries < 8; tries++) {
+    if (tries) await new Promise((resolve) => window.setTimeout(resolve, 4000));
+    if ((await lookAt(url).catch(() => null)) === "page") return true;
+  }
+  return false;
+}
 
 /** What happens to a page on somebody's own host: nothing, as only they can delete it. */
 const leftBehind = ({ host, record }: { host: string; record: { url: string } }) =>
@@ -124,6 +133,15 @@ export default function PublishDialog({
     const id = live?.id;
     if (!id || !canChange) return;
     await run(async () => {
+      // An address typed in was looked at before it got this far.
+      if (where !== "elsewhere") {
+        setNote("Checking that the new link works before the old one goes…");
+        if (!(await comesUp(record.url))) {
+          setNote("The new link doesn't answer yet, so the old one was left up. Once the new one opens, take the older one down here.");
+          return;
+        }
+        setNote(said);
+      }
       await removeLiveSite(id);
       onGone("live");
     }, "The old link couldn't be taken down.");
@@ -205,6 +223,7 @@ export default function PublishDialog({
           )}
           {host === "elsewhere" ? (
             <Elsewhere
+              now={live?.url}
               onBack={() => pick(null)}
               onDone={(url) => moveTo("elsewhere", { url }, null)}
             />
@@ -470,10 +489,44 @@ function LinkRow({ url }: { url: string }) {
   );
 }
 
-function Elsewhere({ onBack, onDone }: { onBack: () => void; onDone: (url: string) => void }) {
+function Elsewhere({
+  now,
+  onBack,
+  onDone,
+}: {
+  /** The Sitebuilder link this would take down. */
+  now?: string;
+  onBack: () => void;
+  onDone: (url: string) => void;
+}) {
   const [address, setAddress] = useState("");
-  const url = normalizeUrl(address);
-  const ok = url.startsWith("http");
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A phone starts it with a capital, "Https://".
+  const url = normalizeUrl(address).replace(/^https?:/i, (scheme) => scheme.toLowerCase());
+  const ok = url.startsWith("http") && !checking;
+
+  /** The link this replaces stops working, so not for an address with nothing at it. */
+  const use = async () => {
+    // It has a page now, and wouldn't once this had taken it down.
+    if (now && bare(url).split(/[?#]/)[0].replace(/\/$/, "").toLowerCase() === bare(now).toLowerCase()) {
+      return setError("That's the link this site has already.");
+    }
+    setChecking(true);
+    setError(null);
+    try {
+      const found = await lookAt(url);
+      if (found === "page") return onDone(url);
+      setError(
+        found === "nothing"
+          ? `There's no page at ${bare(url)}. Check the spelling, or put your site there first. Your link hasn't changed.`
+          : `${bare(url)} is there, but it isn't working right now. Try again later. Your link hasn't changed.`
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't check that address.");
+    }
+    setChecking(false);
+  };
   return (
     <>
       <label className="mt-4 block text-[13px] font-medium text-slate-700">
@@ -483,15 +536,24 @@ function Elsewhere({ onBack, onDone }: { onBack: () => void; onDone: (url: strin
           autoComplete="off"
           spellCheck={false}
           placeholder="www.example.com"
-          onChange={(e) => setAddress(e.target.value)}
+          disabled={checking}
+          onChange={(e) => {
+            setAddress(e.target.value);
+            setError(null);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && ok) onDone(url);
+            if (e.key === "Enter" && ok) use();
           }}
           className={input}
         />
       </label>
-      <Buttons onBack={onBack} onGo={() => onDone(url)} disabled={!ok}>
-        Use this link
+      {error && (
+        <p role="alert" className="mt-4 break-words rounded-md bg-rose-50 px-3 py-2 text-[13px] leading-relaxed text-rose-700">
+          {error}
+        </p>
+      )}
+      <Buttons onBack={onBack} onGo={use} disabled={!ok}>
+        {checking ? "Checking…" : "Use this link"}
       </Buttons>
     </>
   );

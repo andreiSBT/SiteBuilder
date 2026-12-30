@@ -28,6 +28,25 @@ export function recallKey(id: string): string | null {
 /** Set once an account has been told this page is theirs. */
 export const ownedStore = (id: string) => `sitebuilder:owned:${id}`;
 
+/** What's at an address: a page, nothing, or something that isn't working right now. */
+export type Found = "page" | "nothing" | "broken";
+
+/** Ask whether an address has a page. Throws words to show if it couldn't be asked. */
+export async function lookAt(url: string): Promise<Found> {
+  let said: { online?: boolean; status?: number };
+  try {
+    const response = await fetch(`/api/check?url=${encodeURIComponent(url)}`);
+    if (!response.ok) throw new Error();
+    said = await response.json();
+  } catch {
+    throw new Error("Couldn't check that address. Check your internet connection and try again.");
+  }
+  if (said.online) return "page";
+  if (!said.status || said.status === 404 || said.status === 410) return "nothing";
+  // Plenty of sites turn a program away and let people in, so refusing is an answer.
+  return said.status < 500 ? "page" : "broken";
+}
+
 export type LiveSite = { id: string; editKey: string; url: string; locked?: boolean };
 
 /**
