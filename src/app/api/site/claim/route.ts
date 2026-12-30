@@ -1,6 +1,6 @@
 import { claimLive, ownsLive } from "@/lib/accountStore";
 import { fromHere, whoIs } from "@/lib/auth";
-import { VALID_ID, editKeyFor, keyMatches } from "@/lib/liveSite";
+import { VALID_ID, currentKey, keyMatches } from "@/lib/liveSite";
 import { jsonError } from "@/lib/publishShared";
 
 /**
@@ -25,12 +25,12 @@ export async function POST(request: Request) {
     const user = await whoIs(request);
     if (!user) return jsonError("Sign in first.", 401);
     if (body.editKey !== undefined) {
-      if (!keyMatches(id, body.editKey)) return jsonError("That isn't this page's key.", 403);
+      if (!(await keyMatches(id, body.editKey))) return jsonError("That isn't this page's key.", 403);
       await claimLive(user.id, id);
       return Response.json({ ok: true });
     }
     if (!(await ownsLive(user.id, id))) return jsonError("That page isn't yours.", 403);
-    return Response.json({ editKey: editKeyFor(id) });
+    return Response.json({ editKey: await currentKey(id) });
   } catch {
     return jsonError("Couldn't reach your account. Try again in a moment.", 503);
   }

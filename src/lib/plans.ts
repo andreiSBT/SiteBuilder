@@ -52,9 +52,9 @@ export const PLANS: Plan[] = [
     monthly: 15,
     includes: [
       { what: "Everything in Plus" },
-      { what: "Work on a site together, up to five people", soon: true },
+      { what: "Work on a site together, up to five people" },
+      { what: "Hand a finished site over to a client" },
       { what: "Ten web addresses", soon: true },
-      { what: "Hand a finished site over to a client", soon: true },
       { what: "Answers from a person within a day", soon: true },
     ],
   },

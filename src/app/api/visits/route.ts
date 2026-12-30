@@ -9,11 +9,11 @@ import { sourcesOf, visitsTo } from "@/lib/visitStore";
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const id = body?.id;
-  if (typeof id !== "string" || !VALID_ID.test(id) || !keyMatches(id, body.editKey)) {
-    return jsonError("Only the person who made this page can see its visitors.", 403);
-  }
+  const refused = () => jsonError("Only the person who made this page can see its visitors.", 403);
+  if (typeof id !== "string" || !VALID_ID.test(id)) return refused();
   if (!process.env.DATABASE_URL) return jsonError("Visitors aren't counted here.", 503);
   try {
+    if (!(await keyMatches(id, body.editKey))) return refused();
     const [days, sources] = await Promise.all([visitsTo(id), sourcesOf(id)]);
     return Response.json({ days, sources }, { headers: { "cache-control": "no-store" } });
   } catch {

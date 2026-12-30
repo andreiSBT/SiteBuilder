@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { normalizeUrl } from "@/lib/blocks";
-import { copyText } from "@/lib/clipboard";
 import { createLiveSite, lockLiveSite, lookAt, recallKey, removeLiveSite } from "@/lib/liveClient";
 import { timeAgo } from "@/lib/projects";
 import { addressOf } from "@/lib/published";
@@ -11,6 +10,7 @@ import { exportHtml } from "@/lib/render";
 import { forgetToken, readToken, rememberToken } from "@/lib/tokens";
 import type { Site } from "@/lib/types";
 import { useDialog } from "./Dialogs";
+import LinkRow from "./LinkRow";
 import Modal from "./Modal";
 import { Tip } from "./Tooltip";
 
@@ -35,8 +35,6 @@ const TOKENS = {
   },
 };
 
-const quiet =
-  "rounded-md border border-slate-300 px-3 py-2 text-[13px] font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40";
 const strong =
   "rounded-md bg-indigo-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40";
 const input =
@@ -63,6 +61,7 @@ const leftBehind = ({ host, record }: { host: string; record: { url: string } })
 /** One site, one link: this either makes it or shows it. */
 export default function PublishDialog({
   site,
+  owner,
   warning,
   unsaved,
   onPublished,
@@ -74,6 +73,8 @@ export default function PublishDialog({
   onClose,
 }: {
   site: Site;
+  /** Whose site it is, when it's somebody else's. Then this only shows the link. */
+  owner: string | null;
   /** Something that won't work once it's online. */
   warning: string | null;
   /** Changes are waiting for Save, and so is the page. */
@@ -166,6 +167,23 @@ export default function PublishDialog({
   const problem = error && (
     <p className="mt-4 rounded-md bg-rose-50 px-3 py-2 text-[13px] leading-relaxed text-rose-700">{error}</p>
   );
+
+  if (owner) {
+    return (
+      <Modal title={main ? "Published" : "Publish"} onClose={onClose}>
+        <div className="p-5">
+          {main && <LinkRow url={main.url} />}
+          <p className={`text-[13px] leading-relaxed text-slate-600 ${main ? "mt-3" : ""}`}>
+            {!main
+              ? `This is ${owner}'s site, so only ${owner} can put it online.`
+              : live && !own
+                ? `The page keeps up with what everyone changes. Only ${owner} can take it down or move it.`
+                : `${owner} updates the page there. Your changes are in the site, ready for that.`}
+          </p>
+        </div>
+      </Modal>
+    );
+  }
 
   if (locking && live?.id) {
     return (
@@ -460,32 +478,6 @@ function Warning({ children }: { children: React.ReactNode }) {
     <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] leading-relaxed text-amber-900">
       {children}
     </p>
-  );
-}
-
-function LinkRow({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex items-center gap-2">
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="min-w-0 flex-1 truncate rounded-md bg-slate-50 px-3 py-2 text-sm font-medium text-indigo-700 hover:underline"
-      >
-        {bare(url)}
-      </a>
-      <button
-        onClick={async () => {
-          if (!(await copyText(url))) return;
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1600);
-        }}
-        className={quiet}
-      >
-        {copied ? "Copied" : "Copy"}
-      </button>
-    </div>
   );
 }
 

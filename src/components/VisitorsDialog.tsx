@@ -22,12 +22,15 @@ const people = (n: number) => `${n.toLocaleString("en")} ${n === 1 ? "visitor" :
 /** How many people have been to the open site. */
 export default function VisitorsDialog({
   site,
+  owner,
   hasPlan,
   onGetPlan,
   onPublish,
   onClose,
 }: {
   site: Site;
+  /** Whose site it is, when it's somebody else's. */
+  owner: string | null;
   hasPlan: boolean;
   onGetPlan: () => void;
   onPublish: () => void;
@@ -35,7 +38,9 @@ export default function VisitorsDialog({
 }) {
   const { own, live } = addressOf(site);
   let inside;
-  if (!hasPlan) {
+  if (owner) {
+    inside = <ModalWords title={`Only ${owner} can see these`} text="Visitors are shown to the person whose site it is." />;
+  } else if (!hasPlan) {
     inside = (
       <ModalWords
         title="See how many people visit"

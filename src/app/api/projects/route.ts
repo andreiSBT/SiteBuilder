@@ -1,4 +1,4 @@
-import { deleteCloud, listCloud, readCloud, writeCloud } from "@/lib/accountStore";
+import { deleteCloud, listCloud, listHanded, readCloud, writeCloud } from "@/lib/accountStore";
 import { jsonError } from "@/lib/publishShared";
 import { signedIn } from "@/lib/signedIn";
 
@@ -10,7 +10,10 @@ const VALID_ID = /^[a-z0-9-]{1,60}$/;
 export function GET(request: Request) {
   return signedIn(request, async (user) => {
     const id = new URL(request.url).searchParams.get("id");
-    if (id === null) return Response.json({ projects: await listCloud(user.id) });
+    if (id === null) {
+      const [projects, handed] = await Promise.all([listCloud(user.id), listHanded(user.id)]);
+      return Response.json({ projects, handed });
+    }
     const body = await readCloud(user.id, id);
     if (!body) return jsonError("That site isn't in your account.", 404);
     return new Response(body, { headers: { "content-type": "application/json" } });
@@ -34,7 +37,7 @@ export function PUT(request: Request) {
     const written = await writeCloud(user.id, {
       id,
       name: (typeof name === "string" ? name : "Untitled").replaceAll("\0", "").slice(0, 200),
-      site: JSON.stringify(site),
+      site,
       base: Number.isInteger(base) && base > 0 ? base : 0,
     });
     if (written.ok) return Response.json({ version: written.version });

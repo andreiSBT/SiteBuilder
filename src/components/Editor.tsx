@@ -67,6 +67,10 @@ import PlanDialog from "./PlanDialog";
 import VisitorsDialog from "./VisitorsDialog";
 import VersionsDialog from "./VersionsDialog";
 import DeletedDialog from "./DeletedDialog";
+import ShareDialog from "./ShareDialog";
+import InviteDialog from "./InviteDialog";
+import { forgetInvite, takeInvite } from "@/lib/shareClient";
+import { mergeWhole } from "@/lib/merge";
 import type { PaidPlan } from "@/lib/plans";
 
 const STORAGE_KEY = SITE_KEY;
@@ -144,7 +148,7 @@ function rewriteLinks(value: unknown, from: string, to: string): unknown {
 }
 
 export default function Editor() {
-  const { site, setSite, openSite, opened, undoTo, redoTo, stepBack, stepForward } = useHistory(emptySite);
+  const { site, setSite, followSite, openSite, opened, undoTo, redoTo, stepBack, stepForward } = useHistory(emptySite);
   const [activePageId, setActivePageId] = useState<string>("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const showWhenDrawn = useRef<string | null>(null);
@@ -167,6 +171,10 @@ export default function Editor() {
   const [showVisitors, setShowVisitors] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
+  /** Letting people in on the open site, or giving it away. */
+  const [sharing, setSharing] = useState<"join" | "hand" | null>(null);
+  /** The link somebody arrived with. */
+  const [invite, setInvite] = useState<string | null>(null);
   const [deleted, setDeleted] = useState<Deleted[]>([]);
   const prefs = usePrefs();
   const night = site.night === true ? "auto" : site.night;
@@ -245,6 +253,7 @@ export default function Editor() {
   // this renders on the server, so it can't be read in a state initialiser.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setInvite(takeInvite());
     setSaved(listProjects());
     setProjectId(localStorage.getItem(CURRENT_KEY));
     let restored = false;
@@ -280,6 +289,7 @@ export default function Editor() {
 
   useEffect(() => {
     const onMove = () => {
+      setInvite(takeInvite());
       setSaved(listProjects());
       setShowStart(isFirstRun || window.location.hash !== EDIT_HASH);
     };
@@ -310,6 +320,10 @@ export default function Editor() {
       // Out of quota — not worth interrupting the user over.
     }
   }, [site, loaded, isFirstRun, projectId, prefs.autosave]);
+
+  /** Several people work on the open site, and whose it is if it's not this person's. */
+  const team = (projectId && saved.find((p) => p.id === projectId)?.team) || null;
+  const owner = team?.owner ?? null;
 
   // ---- how it used to look ----
 
@@ -350,6 +364,22 @@ export default function Editor() {
   /** Something happened to a saved site while syncing. Is it the one open? */
   const onSynced = useCallback(
     (change: SyncChange) => {
+      if (change.what === "handed") {
+        dialog.alert({
+          title: `"${change.name}" has been handed over`,
+          message: "It's in their account now, with its link and its messages.",
+        });
+        if (change.id !== projectId) return;
+        // It stays on screen, as a site that has nothing to do with theirs.
+        const mine = { ...site, published: undefined, inbox: undefined };
+        leaveUnsaved(mine);
+        openSite(mine);
+        setProjectId(null);
+        localStorage.removeItem(CURRENT_KEY);
+        setSharing(null);
+        setShowPublish(false);
+        return;
+      }
       if (change.id !== projectId) return;
       if (change.what === "moved") {
         // Changed here and somewhere else. What's on screen is this browser's
@@ -360,13 +390,29 @@ export default function Editor() {
         localStorage.setItem(CURRENT_KEY, change.to);
       } else if (change.what === "removed") {
         // Deleted from another computer. It stays on screen, just not saved.
-        leaveUnsaved(changed ? null : site);
+        if (owner) {
+          // Or taken off somebody else's, and then it isn't this person's to keep.
+          dialog.alert({
+            title: `You're not on "${site.title}" any more`,
+            message: `${owner} took you off it, or deleted it.`,
+          });
+          setShowStart(true);
+        }
+        const left = owner ? emptySite() : site;
+        if (owner) openSite(left);
+        leaveUnsaved(changed && !owner ? null : left);
         setProjectId(null);
         localStorage.removeItem(CURRENT_KEY);
       } else {
         const fresh = getProject(change.id);
         // Opening it again loses the caret and the undo history, so not for nothing.
         if (!fresh || sameSite(fresh.site, site)) return;
+        if (fresh.team) {
+          keepVersion(change.id, site, true);
+          // With auto-save off, what's on screen has changes the saved one never saw.
+          const was = saved.find((p) => p.id === change.id)?.site;
+          return followSite(changed && was ? mergeWhole(was, fresh.site, site) : fresh.site);
+        }
         if (!changed) {
           keepVersion(change.id, site, true);
           return openSite(fresh.site);
@@ -378,7 +424,7 @@ export default function Editor() {
         localStorage.removeItem(CURRENT_KEY);
       }
     },
-    [projectId, openSite, site, changed]
+    [projectId, openSite, followSite, site, changed, owner, saved, dialog]
   );
   const refreshSaved = useCallback(() => {
     setSaved(listProjects());
@@ -397,6 +443,17 @@ export default function Editor() {
     const timer = window.setTimeout(sync, 3000);
     return () => window.clearTimeout(timer);
   }, [site, user, projectId, sync]);
+
+  // Somebody else may be changing it right now, so ask more often than for a site
+  // of one's own. Nothing comes back when nothing has changed.
+  const together = !!user && !!team;
+  useEffect(() => {
+    if (!together || showStart) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") sync();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [together, showStart, sync]);
 
   const signIn = async () => {
     if (account.status === "off") {
@@ -497,7 +554,7 @@ export default function Editor() {
   // One that's really another site's gets its own, or both would show the same messages.
   const borrowed =
     !!site.inbox && !!inbox.inboxes?.includes(site.inbox) && borrowsInbox(site, projectId, saved);
-  const needsInbox = hasForm && !!inbox.inboxes && (!site.inbox || borrowed);
+  const needsInbox = hasForm && !owner && !!inbox.inboxes && (!site.inbox || borrowed);
   useEffect(() => {
     if (!needsInbox) return;
     const timer = window.setTimeout(connectForm, 400);
@@ -744,7 +801,7 @@ export default function Editor() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key !== "z" && key !== "y") return;
-      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || getting) return;
+      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || sharing || invite || getting) return;
       // Boxes that aren't part of the site keep the browser's own undo.
       if (e.target instanceof Element && e.target.closest("[data-native-undo]")) return;
       e.preventDefault();
@@ -752,7 +809,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, getting]);
+  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, sharing, invite, getting]);
 
   // Escape closes the topmost layer. A dialog handles its own Escape first, so
   // answering one doesn't also close the preview underneath.
@@ -763,6 +820,7 @@ export default function Editor() {
       else if (showVisitors) setShowVisitors(false);
       else if (showVersions) setShowVersions(false);
       else if (showDeleted) setShowDeleted(false);
+      else if (sharing) setSharing(null);
       else if (showAccount) setShowAccount(false);
       else if (showInbox) setShowInbox(false);
       else if (showSettings) setShowSettings(false);
@@ -771,7 +829,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, getting, dialogOpen]);
+  }, [showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, sharing, invite, getting, dialogOpen]);
 
   /** Apply a change to the page currently being edited. */
   const updateActivePage = useCallback(
@@ -1088,7 +1146,7 @@ export default function Editor() {
   // a key pressed in there is never heard out here. Set up afresh each time, so
   // they always act on what's on screen now.
   const covered =
-    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || !!getting;
+    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || !!sharing || !!invite || !!getting;
   useEffect(() => {
     const press = (what: unknown) => {
       if (covered) return;
@@ -1208,11 +1266,57 @@ export default function Editor() {
     setShowStart(false);
   };
 
+  /** After saying yes to a link: the site is in the account now, so fetch it. */
+  const openAccepted = async (id: string) => {
+    forgetInvite();
+    setInvite(null);
+    // One may have been under way since before it was there.
+    await sync();
+    if (!getProject(id)) await sync();
+    refreshSaved();
+    const project = getProject(id);
+    if (project) return openSaved(project);
+    dialog.alert({ title: "It's yours to open", message: "It turns up on the home page in a moment." });
+  };
+
+  /** Stop working on somebody else's site. */
+  const leaveSite = async (project: SavedProject, whose: string) => {
+    const ok = await dialog.confirm({
+      title: `Stop working on "${project.name}"?`,
+      message: `It stays with ${whose}, with everything you've done. To come back you need a new link.`,
+      confirmLabel: "Stop working on it",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      // What was typed last goes with it.
+      await sync();
+      await deleteFromCloud(project.id);
+    } catch {
+      dialog.alert({ title: "That didn't work", message: "Your account couldn't be reached. Try again in a moment." });
+      return;
+    }
+    deleteProject(project.id);
+    forgetDeleted(project.id).catch(() => {});
+    setSharing(null);
+    if (projectId === project.id) {
+      const blank = emptySite();
+      leaveUnsaved(blank);
+      openSite(blank);
+      setProjectId(null);
+      localStorage.removeItem(CURRENT_KEY);
+      setShowStart(true);
+    }
+    refreshSaved();
+  };
+
   const removeSaved = async (project: SavedProject) => {
+    if (project.team?.owner) return leaveSite(project, project.team.owner);
     const ok = await dialog.confirm({
       title: `Delete "${project.name}"?`,
       message:
         (project.synced ? "It goes from your account too, on every computer. " : "") +
+        (project.team ? "The people who work on it with you lose it as well. " : "") +
         (addressOf(project.site).live
           ? "The page you put online stays up: to take it down, open the site and press Publish first. "
           : "") +
@@ -1504,12 +1608,13 @@ export default function Editor() {
    * Save: changes held back from your own list shouldn't be out in public.
    */
   const liveId = live?.id;
+  const helping = !!owner && !!user;
   useEffect(() => {
-    if (!loaded || !liveId || !recallKey(liveId)) return;
+    if (!loaded || !liveId || (!helping && !recallKey(liveId))) return;
     if (!prefs.autosave && (!projectId || changed)) return;
     const timer = window.setTimeout(async () => {
       setLiveStatus("saving");
-      const ok = await updateLiveSite(liveId, exportHtml(site, { embedProject: true }));
+      const ok = await updateLiveSite(liveId, exportHtml(site, { embedProject: true }), helping);
       setLiveStatus(ok ? "saved" : "error");
       if (ok) {
         setLiveVersion((version) => version + 1);
@@ -1517,7 +1622,7 @@ export default function Editor() {
       }
     }, 2500);
     return () => window.clearTimeout(timer);
-  }, [site, liveId, loaded, prefs.autosave, projectId, changed]);
+  }, [site, liveId, helping, loaded, prefs.autosave, projectId, changed]);
 
   const goToPage = useCallback(
     (slug: string) => {
@@ -1633,6 +1738,7 @@ export default function Editor() {
         {showVisitors && (
           <VisitorsDialog
             site={site}
+            owner={owner}
             hasPlan={prefs.plan !== "free"}
             onGetPlan={() => setGetting({ plan: "plus" })}
             onPublish={() => {
@@ -1652,6 +1758,41 @@ export default function Editor() {
             onSave={saveToApp}
             onRestore={goBackTo}
             onClose={() => setShowVersions(false)}
+          />
+        )}
+
+        {sharing && (
+          <ShareDialog
+            key={sharing}
+            kind={sharing}
+            title={site.title}
+            projectId={projectId}
+            owner={owner}
+            hasPlan={prefs.plan === "studio"}
+            signedIn={!!user}
+            onGetPlan={() => setGetting({ plan: "studio" })}
+            onSignIn={signIn}
+            onSave={saveToApp}
+            onReady={sync}
+            onLeave={() => {
+              const project = projectId && getProject(projectId);
+              if (project && owner) leaveSite(project, owner);
+            }}
+            onClose={() => setSharing(null)}
+          />
+        )}
+
+        {invite && account.status !== "asking" && (
+          <InviteDialog
+            key={invite}
+            token={invite}
+            signedIn={!!user}
+            onSignIn={signIn}
+            onAccepted={openAccepted}
+            onClose={() => {
+              forgetInvite();
+              setInvite(null);
+            }}
           />
         )}
 
@@ -1684,6 +1825,7 @@ export default function Editor() {
         {showPublish && (
           <PublishDialog
             site={site}
+            owner={owner}
             warning={
               hasForm && !site.inbox
                 ? "The contact form on this site isn't connected, so nobody will be able to send it. " +
@@ -1816,6 +1958,8 @@ export default function Editor() {
                   : []),
                 { label: "Older versions", onClick: () => setShowVersions(true) },
                 { label: "Visitors", onClick: () => setShowVisitors(true) },
+                { label: "Work together", onClick: () => setSharing("join") },
+                ...(owner ? [] : [{ label: "Hand it over", onClick: () => setSharing("hand") }]),
                 { label: "Settings", onClick: () => setShowSettings(true) },
                 ...(account.status === "asking"
                   ? []
@@ -2219,6 +2363,7 @@ export default function Editor() {
                     <FormStatus
                       connected={!!site.inbox}
                       elsewhere={inboxElsewhere}
+                      owner={owner}
                       signedIn={!!user}
                       available={account.available}
                       onSignIn={signIn}
@@ -2340,6 +2485,7 @@ export default function Editor() {
 function FormStatus({
   connected,
   elsewhere,
+  owner,
   signedIn,
   available,
   onSignIn,
@@ -2347,13 +2493,19 @@ function FormStatus({
 }: {
   connected: boolean;
   elsewhere: boolean;
+  /** Whose site it is, when it's somebody else's. Its messages are theirs too. */
+  owner: string | null;
   signedIn: boolean;
   available: boolean;
   onSignIn: () => void;
   onTakeOver: () => void;
 }) {
-  const good = connected && !elsewhere;
-  const words = elsewhere
+  const good = connected && (!elsewhere || !!owner);
+  const words = owner
+    ? connected
+      ? `Connected. Messages from this form go to ${owner}.`
+      : `It can't send anything until ${owner} has opened the site.`
+    : elsewhere
     ? "Messages from this form go to somebody else's account."
     : connected
       ? "Connected. They turn up under Messages, on the home page."
@@ -2362,7 +2514,7 @@ function FormStatus({
         : available
           ? "Sign in to get the messages people send. Until then this form can't send anything."
           : "This form needs an account to send to, and those aren't switched on here.";
-  const button = elsewhere && signedIn ? "Send them to me" : !connected && !signedIn && available ? "Sign in with Google" : null;
+  const button = owner ? null : elsewhere && signedIn ? "Send them to me" : !connected && !signedIn && available ? "Sign in with Google" : null;
   return (
     <div
       className={`mb-3.5 rounded-md border p-2.5 text-[11px] leading-relaxed ${

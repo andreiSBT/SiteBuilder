@@ -78,10 +78,13 @@ export async function createLiveSite(html: string, title: string, before?: strin
   return data as LiveSite;
 }
 
-/** Replace what's at an address. Returns false if this browser can't. */
-export async function updateLiveSite(id: string, html: string): Promise<boolean> {
-  const editKey = recallKey(id);
-  if (!editKey) return false;
+/**
+ * Replace what's at an address. Returns false if this browser can't. `helping` is for
+ * somebody else's site: there's no key then, and who's signed in is what counts.
+ */
+export async function updateLiveSite(id: string, html: string, helping = false): Promise<boolean> {
+  const editKey = helping ? undefined : recallKey(id);
+  if (!editKey && !helping) return false;
   const response = await inTurn(() =>
     fetch("/api/site", {
       method: "PUT",

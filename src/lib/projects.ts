@@ -12,6 +12,10 @@ export type SavedProject = {
   synced?: { user: string; version: number };
   /** Changed here since then. */
   dirty?: boolean;
+  /** Several people work on it. `owner` is null when it's this person's own. */
+  team?: { owner: string | null; people: number };
+  /** For one of those: the site as it was last the same here and in the account. */
+  base?: Site;
 };
 
 function readAll(): SavedProject[] {
@@ -31,6 +35,10 @@ function readAll(): SavedProject[] {
         ...(typeof p.synced?.user === "string" && Number.isInteger(p.synced.version)
           ? { synced: { user: p.synced.user, version: p.synced.version }, dirty: !!p.dirty }
           : {}),
+        ...(p.team && Number.isInteger(p.team.people)
+          ? { team: { owner: typeof p.team.owner === "string" ? p.team.owner : null, people: p.team.people } }
+          : {}),
+        ...(p.team && p.base ? { base: migrate(p.base) } : {}),
       }));
   } catch {
     return [];

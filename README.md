@@ -948,6 +948,44 @@ never touched or uploaded.
 live pages. Sites in the browser stay there. Uploaded pictures stay up too: they aren't tied
 to an account, so there's no telling whose they were.
 
+### Working on a site together
+
+*Work together*, behind the dots, makes a link. Whoever opens it and signs in can change the site
+too, up to five people with its owner. It's part of Studio, which is free for now. The site stays in
+the owner's account, and `project_members` says who else may open it.
+
+There's no live connection. While a shared site is on screen the browser asks every six seconds
+whether there's a newer one, which is slower than watching somebody type and has nothing to keep
+running. Two people changing it in between is ordinary here, so the rule above, both kept as two
+sites, would fill everyone's list with copies. A shared site also keeps `base`, the site as it was
+when this browser and the account last agreed, and `mergeWhole()` uses it to put both changes in.
+Only when both changed the very same words does one win: the later one to arrive.
+
+Undo starts afresh when somebody's changes come in. Going back to before them would have taken them
+out again, for everyone.
+
+Somebody who's let in is never given the page's key. A key can't be taken back, so they'd be able to
+change the page after being taken off the site. `PUT /api/site` looks at who's signed in instead.
+That makes `published` on a shared site worth protecting: whoever sets it chooses which page they may
+change. So the server keeps the owner's `published` and `inbox` whatever a member sends.
+
+### Handing a site over
+
+*Hand it over* makes a link that works once. Saying yes moves the site to the other person's account
+with its page and its messages, in one transaction, and everyone else is taken off it.
+
+The awkward part was the key. It's worked out from the page's id, so the old owner's browsers would
+have been able to change the page for ever. `live_keys` counts how many times a page has changed
+hands, and the count goes into the key. Pages that never have aren't in the table, and their keys are
+what they always were. If the database can't be asked, the answer is no.
+
+The old owner's browsers find out from `handed_over` and put a copy with the deleted sites, without
+the page or the inbox. A page on their own Vercel or GitHub doesn't move.
+
+Only a hash of each link is stored. The link itself has the secret after a `#`, so it never reaches a
+server's logs, and it's kept in the browser until it's answered, because signing in goes by way of
+Google and comes back without it.
+
 ### The contact form
 
 A **Contact form** block sends to an inbox in your account, which you read under

@@ -2,6 +2,7 @@ import { listProjects, sameSite, writeAll, type SavedProject } from "./projects"
 import { migrate, newId } from "./site";
 import type { Site } from "./types";
 import { putAside } from "./kept";
+import { mergeWhole } from "./merge";
 import { ownedStore, recallKey, rememberKey } from "./liveClient";
 
 /**
@@ -13,8 +14,19 @@ import { ownedStore, recallKey, rememberKey } from "./liveClient";
  * there" from "newer here" from "both" without trusting anybody's clock.
  */
 
-type Cloud = { id: string; name: string; version: number; updatedAt: number };
+type Cloud = {
+  id: string;
+  name: string;
+  version: number;
+  updatedAt: number;
+  /** Whose it is, when it's somebody else's, and how many work on it. */
+  owner?: string | null;
+  people?: number;
+};
 type Full = { name: string; version: number; site: Site };
+
+const teamOf = ({ owner, people }: Cloud): SavedProject["team"] =>
+  owner || (people ?? 1) > 1 ? { owner: owner ?? null, people: people ?? 1 } : undefined;
 
 export type Plan = {
   /** Newer in the account, or only there. */
@@ -40,7 +52,8 @@ export function planSync(local: SavedProject[], cloud: Cloud[], user: string): P
     if (there.has(p.id)) continue;
     // Somebody else signed in here before. Theirs stays theirs.
     if (p.synced && p.synced.user !== user) continue;
-    if (p.synced && !p.dirty) plan.remove.push(p.id);
+    // Off somebody else's site, or it's gone. Nothing of it was theirs to keep.
+    if (p.synced && (!p.dirty || p.team?.owner)) plan.remove.push(p.id);
     else plan.push.push({ id: p.id, base: 0 });
   }
   return plan;
@@ -56,7 +69,8 @@ export function takeCloud(
   cloud: Cloud,
   full: Full,
   user: string
-): { projects: SavedProject[]; movedTo?: string } {
+): { projects: SavedProject[]; movedTo?: string; merged?: boolean } {
+  const team = teamOf(cloud);
   const entry: SavedProject = {
     id: cloud.id,
     name: full.name,
@@ -64,6 +78,7 @@ export function takeCloud(
     site: migrate(full.site),
     synced: { user, version: full.version },
     dirty: false,
+    ...(team && { team, base: migrate(full.site) }),
   };
   const at = local.findIndex((p) => p.id === cloud.id);
   if (at === -1) return { projects: [...local, entry] };
@@ -73,6 +88,14 @@ export function takeCloud(
   projects[at] = entry;
   const changedHere = mine.synced ? mine.dirty : true;
   if (!changedHere || sameSite(mine.site, entry.site)) return { projects };
+
+  // People working together would end up with a copy each. What this one was changed
+  // from is known, so both changes can go in.
+  if (team && mine.base) {
+    const site = mergeWhole(mine.base, entry.site, mine.site);
+    projects[at] = { ...entry, site, name: site.title, dirty: !sameSite(site, entry.site) };
+    return { projects, merged: true };
+  }
 
   const movedTo = newId("proj");
   projects.push({
@@ -88,7 +111,9 @@ export function takeCloud(
 export type SyncChange =
   | { id: string; what: "replaced" }
   | { id: string; what: "moved"; to: string }
-  | { id: string; what: "removed" };
+  | { id: string; what: "removed" }
+  /** Its new owner said yes. */
+  | { id: string; what: "handed"; name: string };
 
 async function ask(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(path, init);
@@ -109,7 +134,8 @@ const send = (method: string, body: unknown): RequestInit => ({
 async function shareKeys(user: string) {
   for (const project of listProjects()) {
     const id = project.site.published?.live?.id;
-    if (!id || project.synced?.user !== user) continue;
+    // Somebody else's page is changed by being on its site, not with its key.
+    if (!id || project.synced?.user !== user || project.team?.owner) continue;
     const key = recallKey(id);
     if (key && localStorage.getItem(ownedStore(id)) === user) continue;
     const response = await fetch("/api/site/claim", send("POST", key ? { id, editKey: key } : { id }));
@@ -130,24 +156,65 @@ export async function syncProjects(user: string, onChange: (change: SyncChange) 
     if (!writeAll(projects)) throw new Error("This browser is out of room for your sites.");
   };
 
-  const { projects: cloud } = (await (await ask("/api/projects")).json()) as { projects: Cloud[] };
+  const { projects: cloud, handed = [] } = (await (await ask("/api/projects")).json()) as {
+    projects: Cloud[];
+    handed?: string[];
+  };
+
+  // Given away. The page and the messages went too, so this one lets go of them.
+  const there = new Set(cloud.map((c) => c.id));
+  for (const project of listProjects()) {
+    if (!handed.includes(project.id) || there.has(project.id) || project.synced?.user !== user) continue;
+    const site = { ...project.site, published: undefined, inbox: undefined };
+    // Under a new id: with the old one it would only be taken off again.
+    await putAside({ ...project, id: newId("proj"), site }).catch(() => {});
+    const live = project.site.published?.live?.id;
+    if (live) {
+      localStorage.removeItem(ownedStore(live));
+      localStorage.removeItem(`sitebuilder:editkey:${live}`);
+    }
+    store(listProjects().filter((p) => p.id !== project.id));
+    onChange({ id: project.id, what: "handed", name: project.name });
+  }
+
+  // Somebody joined or left, which doesn't change the site itself.
+  const teams = new Map(cloud.map((c) => [c.id, teamOf(c)]));
+  const before = listProjects();
+  const after = before.map((p): SavedProject => {
+    if (p.synced?.user !== user || !teams.has(p.id)) return p;
+    const team = teams.get(p.id);
+    if (!team) return p.team ? { ...p, team: undefined, base: undefined } : p;
+    if (p.team?.people === team.people && p.team.owner === team.owner && p.base) return p;
+    const version = cloud.find((c) => c.id === p.id)?.version;
+    const base = p.base ?? (!p.dirty && p.synced.version === version ? p.site : undefined);
+    return { ...p, team, base };
+  });
+  if (after.some((p, i) => p !== before[i])) store(after);
+
   const plan = planSync(listProjects(), cloud, user);
 
   for (const item of plan.fetch) {
     const path = `/api/projects?id=${encodeURIComponent(item.id)}`;
     const full = (await (await ask(path)).json()) as Full;
-    const { projects, movedTo } = takeCloud(listProjects(), item, full, user);
+    const { projects, movedTo, merged } = takeCloud(listProjects(), item, full, user);
     store(projects);
+    // Both had changes, so the account hasn't seen the two together yet.
+    if (merged && projects.find((p) => p.id === item.id)?.dirty) {
+      plan.push.push({ id: item.id, base: full.version });
+    }
     if (movedTo) onChange({ id: item.id, what: "moved", to: movedTo });
     else onChange({ id: item.id, what: "replaced" });
   }
 
   // Deleted there, but this may be the only place left to get it back from.
   for (const project of listProjects()) {
-    if (plan.remove.includes(project.id)) await putAside(project).catch(() => {});
+    if (plan.remove.includes(project.id) && !project.team?.owner) await putAside(project).catch(() => {});
   }
   // Looked at again: one of these may have been edited since the plan was made.
-  const gone = plan.remove.filter((id) => !listProjects().find((p) => p.id === id)?.dirty);
+  const gone = plan.remove.filter((id) => {
+    const project = listProjects().find((p) => p.id === id);
+    return !project?.dirty || project.team?.owner;
+  });
   if (gone.length) {
     store(listProjects().filter((p) => !gone.includes(p.id)));
     gone.forEach((id) => onChange({ id, what: "removed" }));
@@ -170,6 +237,7 @@ export async function syncProjects(user: string, onChange: (change: SyncChange) 
               ...p,
               synced: { user, version },
               dirty: p.name !== sent.name || !sameSite(p.site, sent.site),
+              ...(p.team && { base: sent.site }),
             }
           : p
       )

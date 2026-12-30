@@ -21,9 +21,16 @@ export function useHistory(initial: () => Site) {
     setOpened((n) => n + 1);
   }, []);
 
+  /**
+   * The same site, with somebody else's changes in it. Undo starts afresh, as going
+   * back to before they arrived would take them out again for everybody.
+   */
+  const followSite = useCallback((site: Site) => setHistory(startHistory(site)), []);
+
   return {
     site: history.site,
     setSite,
+    followSite,
     openSite, opened,
     undoTo: history.past.at(-1) ?? null,
     redoTo: history.future[0] ?? null,

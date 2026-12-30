@@ -7,8 +7,12 @@ import { storePage } from "@/lib/storePage";
 export async function PUT(request: Request) {
   const body = await request.json().catch(() => null);
   const id = body?.id;
-  if (typeof id !== "string" || !VALID_ID.test(id) || !keyMatches(id, body.editKey)) {
-    return jsonError("Only the person who made this page can change it.", 403);
+  const refused = () => jsonError("Only the person who made this page can change it.", 403);
+  if (typeof id !== "string" || !VALID_ID.test(id)) return refused();
+  try {
+    if (!(await keyMatches(id, body.editKey))) return refused();
+  } catch {
+    return jsonError("Couldn't change the password. Try again in a moment.", 502);
   }
   const { password } = body;
   if (password !== null) {

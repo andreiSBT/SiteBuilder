@@ -1,4 +1,5 @@
-import type { Block, Site } from "./types";
+import { migrate, uniqueSlug } from "./site";
+import type { Block, Page, Site } from "./types";
 
 /**
  * Put somebody else's change onto a site that has moved on since they saw it.
@@ -43,8 +44,10 @@ function mergeValue(base: unknown, theirs: unknown, mine: unknown): unknown {
   return mine;
 }
 
-/** Add blocks to a list, each after the one it followed in its own list. */
-function weave(into: Block[], from: Block[], adding: Set<string>): Block[] {
+type Named = { id: string };
+
+/** Add things to a list, each after the one it followed in its own list. */
+function weave<T extends Named>(into: T[], from: T[], adding: Set<string>): T[] {
   const out = [...into];
   from.forEach((block, i) => {
     if (!adding.has(block.id)) return;
@@ -61,33 +64,30 @@ function weave(into: Block[], from: Block[], adding: Set<string>): Block[] {
   return out;
 }
 
-function mergeBlocks(base: Block[], theirs: Block[], mine: Block[]): Block[] {
+/** Blocks on a page, or the pages themselves. `both` is for one that all three have. */
+function mergeList<T extends Named>(base: T[], theirs: T[], mine: T[], both: (was: T, now: T, here: T) => T): T[] {
   const inBase = new Map(base.map((b) => [b.id, b]));
   const inTheirs = new Map(theirs.map((b) => [b.id, b]));
   const inMine = new Map(mine.map((b) => [b.id, b]));
 
   // Everything on screen stays, unless they removed it and it hasn't been
   // touched since.
-  const kept = new Map<string, Block>();
+  const kept = new Map<string, T>();
   for (const block of mine) {
     const was = inBase.get(block.id);
     const now = inTheirs.get(block.id);
-    if (was && now) {
-      const props = mergeValue(was.props, now.props, block.props) as Block["props"];
-      kept.set(block.id, { ...block, props });
-    } else if (!was || !same(was, block)) {
-      kept.set(block.id, block);
-    }
+    if (was && now) kept.set(block.id, both(was, now, block));
+    else if (!was || !same(was, block)) kept.set(block.id, block);
   }
 
-  // Blocks they added. One that was in the base and isn't on screen was
+  // Ones they added. One that was in the base and isn't on screen was
   // deleted by hand, and stays deleted.
   const added = new Set(
     theirs.filter((b) => !inBase.has(b.id) && !inMine.has(b.id)).map((b) => b.id)
   );
 
   // Follow the order on screen, unless reordering is what they did.
-  const shared = (list: Block[]) =>
+  const shared = (list: T[]) =>
     list.filter((b) => inBase.has(b.id) && inTheirs.has(b.id)).map((b) => b.id);
   if (same(shared(base), shared(theirs))) {
     const onScreen = mine.flatMap((b) => kept.get(b.id) ?? []);
@@ -97,6 +97,36 @@ function mergeBlocks(base: Block[], theirs: Block[], mine: Block[]): Block[] {
   const placed = new Set(ordered.map((b) => b.id));
   const rest = [...kept.values()];
   return weave(ordered, rest, new Set(rest.map((b) => b.id).filter((id) => !placed.has(id))));
+}
+
+const mergeBlocks = (base: Block[], theirs: Block[], mine: Block[]) =>
+  mergeList(base, theirs, mine, (was, now, here) => ({
+    ...here,
+    props: mergeValue(was.props, now.props, here.props) as Block["props"],
+  }));
+
+/**
+ * Two people changed the same site. The same rules as for one page, for all of it:
+ * where both changed the very same thing, `mine` wins, being the later to arrive.
+ */
+export function mergeWhole(base: Site, theirs: Site, mine: Site): Site {
+  const merged: Record<string, unknown> = {};
+  const [was, now, here] = [base, theirs, mine].map((site) => site as unknown as Record<string, unknown>);
+  for (const key of new Set([...Object.keys(here), ...Object.keys(now)])) {
+    if (key !== "pages") merged[key] = mergeValue(was[key], now[key], here[key]);
+  }
+  const pages = mergeList(base.pages, theirs.pages, mine.pages, (before, after, page) => ({
+    ...page,
+    name: mergeValue(before.name, after.name, page.name) as string,
+    slug: mergeValue(before.slug, after.slug, page.slug) as string,
+    blocks: mergeBlocks(before.blocks, after.blocks, page.blocks),
+  }));
+  // Each deleted the page the other kept. A site has to have one.
+  const left = pages.length ? pages : mine.pages;
+  // Both added an "About": a link can only go to one of them by that name.
+  const taken: Page[] = [];
+  for (const page of left) taken.push({ ...page, slug: uniqueSlug(page.slug, taken) });
+  return migrate({ ...merged, pages: taken });
 }
 
 /** Carry a change to one page (and the title and theme) onto the current site. */

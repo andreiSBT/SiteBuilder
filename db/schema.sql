@@ -93,3 +93,40 @@ create table if not exists unlock_tries (
   tries integer not null default 0,
   primary key (site_id, visitor, hour)
 );
+
+-- People who work on somebody else's site. It stays in its owner's account.
+create table if not exists project_members (
+  owner_id text not null,
+  project_id text not null,
+  user_id text not null references "user" (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, project_id),
+  foreign key (owner_id, project_id) references projects (user_id, id) on delete cascade
+);
+create index if not exists project_members_project_idx on project_members (owner_id, project_id);
+
+-- Links that let somebody in ('join') or give the site away ('hand'). Only a hash
+-- of each: whoever reads this table can't use them.
+create table if not exists project_links (
+  token text primary key,
+  owner_id text not null,
+  project_id text not null,
+  kind text not null,
+  expires_at timestamptz not null,
+  unique (owner_id, project_id, kind),
+  foreign key (owner_id, project_id) references projects (user_id, id) on delete cascade
+);
+
+-- Sites somebody gave away, so their other computers know it wasn't just deleted.
+create table if not exists handed_over (
+  user_id text not null references "user" (id) on delete cascade,
+  project_id text not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, project_id)
+);
+
+-- How many times a page's key has been changed, for the ones where it has.
+create table if not exists live_keys (
+  id text primary key,
+  turn integer not null
+);

@@ -64,7 +64,7 @@ src/lib/kept.ts       older versions and deleted sites, in IndexedDB
 src/lib/siteLock.ts   the password on a published page, kept on its first line
 src/lib/history.ts    undo and redo; src/lib/merge.ts puts AI edits onto a changed page
 src/app/api/…         ai/, publish/, site/, image/, check/,
-                      auth/, account/, projects/, inbox/, messages/, visits/
+                      auth/, account/, projects/, shares/, inbox/, messages/, visits/
 ```
 
 `Editor.tsx` holds `site` state and passes it down; there is no store, no context for it,
@@ -124,6 +124,13 @@ password, and writing the page any other way takes that off and shows it to ever
 sends it to the account. Writing to the list any other way loses the change at the next sync.
 A route that changes an account's data checks `fromHere()` as well as `whoIs()`: published
 pages are served from this host and run whatever script they like.
+
+**A site can be somebody else's.** `project.team.owner` names them. Then this person never has the
+page's key, can't publish, and `published` and `inbox` are the owner's: `writeCloud()` keeps them.
+Their changes are merged by `mergeWhole()` from `base`, and arrive through `followSite()`.
+
+**Check a page's key with `await keyMatches()`**, and hand one out with `currentKey()`. A page that was
+handed over has a new key, so `editKeyFor(id)` alone is only right for a page that's just been made.
 
 **Dark mode is the palette turned over in `globals.css`.** Use the ordinary `white` and `slate`
 classes and it works by itself; a new colour family needs its dark values adding there. Text

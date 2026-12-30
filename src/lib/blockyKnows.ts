@@ -159,7 +159,7 @@ KNOWS.unshift(
   },
   {
     ask: /\b((?:work|edit|do) (?:on )?(?:it |this )?(?:together|with)|my (?:friend|mate|brother|sister|wife|husband|partner|son|daughter|staff) (?:\w+ ){0,2}(?:edit|change|help|work)|two people|same time)\b/i,
-    say: "Only one person can work on a site at a time for now. You can download it as a file from the ⋯ menu and send it to somebody.",
+    say: "Press the dots at the top, then Work together, and send them the link. Up to five people can work on a site. It's part of Studio, which is free for now. To give a site away for good, it's Hand it over, in the same place.",
   },
   {
     ask: /\b(other (?:computer|laptop|phone)|different (?:computer|laptop|phone)|(?:at|from) (?:home|work|school)|another (?:computer|device|laptop)|account|sign ?in|log ?in)\b/i,

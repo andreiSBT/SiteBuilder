@@ -159,7 +159,13 @@ export default function HomePage({
                   key={project.id}
                   site={project.site}
                   title={project.name}
-                  subtitle={`${pageSummary(project.site)} · saved ${timeAgo(project.updatedAt)}`}
+                  subtitle={`${pageSummary(project.site)} · ${
+                    project.team?.owner
+                      ? `${project.team.owner}'s site`
+                      : project.team
+                        ? `${project.team.people} people`
+                        : `saved ${timeAgo(project.updatedAt)}`
+                  }`}
                   // The one that's open already keeps its undo history.
                   onClick={() =>
                     project.id === current?.projectId ? onContinue() : onOpenSaved(project)
@@ -169,7 +175,7 @@ export default function HomePage({
                       <CardAction title="Make a copy" onClick={() => onDuplicateSaved(project)}>
                         ⧉
                       </CardAction>
-                      <CardAction danger title="Delete" onClick={() => onDeleteSaved(project)}>
+                      <CardAction danger title={project.team?.owner ? "Stop working on it" : "Delete"} onClick={() => onDeleteSaved(project)}>
                         ✕
                       </CardAction>
                     </>
