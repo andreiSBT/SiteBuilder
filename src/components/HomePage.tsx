@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { TEMPLATES } from "@/lib/templates";
 import { exportHtml } from "@/lib/render";
 import { timeAgo, type SavedProject } from "@/lib/projects";
+import type { PaidPlan } from "@/lib/plans";
 import type { Site } from "@/lib/types";
 import BlockyStarter from "./BlockyStarter";
 import Logo from "./Logo";
@@ -35,6 +36,7 @@ type Props = {
   onDuplicateSaved: (project: SavedProject) => void;
   onOpenFile: () => void;
   onSettings: () => void;
+  onGetPlan: (plan: PaidPlan, yearly: boolean) => void;
   /** Left out until we know whether anyone is signed in. */
   account: {
     user: { email: string } | null;
@@ -60,6 +62,7 @@ export default function HomePage({
   onDuplicateSaved,
   onOpenFile,
   onSettings,
+  onGetPlan,
   account,
 }: Props) {
   const unsaved = current && !current.projectId ? current.site : null;
@@ -201,7 +204,7 @@ export default function HomePage({
           </div>
         </section>
 
-        <Pricing onStart={showTemplates} />
+        <Pricing onStart={showTemplates} onGet={onGetPlan} />
       </main>
 
       <footer className="border-t border-slate-200">

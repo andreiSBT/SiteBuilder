@@ -1,3 +1,5 @@
+import type { PlanId } from "./plans";
+
 /** How somebody likes the app itself. Kept in this browser, and never in a site. */
 export type Prefs = {
   look: "auto" | "light" | "dark";
@@ -8,6 +10,8 @@ export type Prefs = {
   confirmDelete: boolean;
   /** Ask before following a link that leaves the site being edited. */
   askLinks: boolean;
+  /** Which plan they've picked. Nothing is charged for one yet. */
+  plan: PlanId;
 };
 
 export const DEFAULT_PREFS: Prefs = {
@@ -16,6 +20,7 @@ export const DEFAULT_PREFS: Prefs = {
   autosave: true,
   confirmDelete: false,
   askLinks: true,
+  plan: "free",
 };
 
 const KEY = "sitebuilder:prefs:v1";
@@ -38,6 +43,7 @@ export function readPrefs(): Prefs {
   try {
     const given = JSON.parse(raw ?? "{}") ?? {};
     if (given.look === "light" || given.look === "dark") known.look = given.look;
+    if (given.plan === "plus" || given.plan === "studio") known.plan = given.plan;
     if (given.opens === "last") known.opens = "last";
     for (const key of ["autosave", "confirmDelete", "askLinks"] as const) {
       if (typeof given[key] === "boolean") known[key] = given[key];

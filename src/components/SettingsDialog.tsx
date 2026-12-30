@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { LANGUAGES } from "@/lib/site";
+import { planCalled } from "@/lib/plans";
 import { writePrefs, type Prefs } from "@/lib/prefs";
 import { forgetToken, savedTokens } from "@/lib/tokens";
 import type { Field, Site } from "@/lib/types";
@@ -86,6 +87,7 @@ export default function SettingsDialog({
   onBackup,
   onRestore,
   onAccount,
+  onPlan,
   onClose,
 }: {
   /** Left out on the home page, where no site is open. */
@@ -98,6 +100,7 @@ export default function SettingsDialog({
   onRestore: () => void;
   /** Shows the account, or offers to sign in. */
   onAccount: () => void;
+  onPlan: () => void;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<Tab>(site ? "site" : "app");
@@ -197,6 +200,14 @@ export default function SettingsDialog({
                 />
               ))}
             </div>
+          </Part>
+
+          <Part title="Plan">
+            <Row
+              words={`You have ${planCalled(prefs.plan).name}.${prefs.plan === "free" ? "" : " It's free for now."}`}
+              button={prefs.plan === "free" ? "See the plans" : "Change"}
+              onClick={onPlan}
+            />
           </Part>
 
           <Part title="Account">

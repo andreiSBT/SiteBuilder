@@ -150,9 +150,12 @@ that looked right and ignored every click.
 The toolbar keeps what's used all the time: undo, redo, phone size, Preview and Publish.
 Everything else is behind the dots, which get a red spot when there's a message waiting.
 
-**Pricing** on the home page is only for show: three plans in `Pricing.tsx`, with nothing behind
-them that charges anybody or checks what they're on. Free lists what works today. The other two
-say they're coming, and their buttons say so again.
+**Pricing** on the home page has three plans, from `src/lib/plans.ts`. The window for getting one
+(`PlanDialog.tsx`) is laid out as a checkout, but there's nothing to pay with yet: you press
+**Get it** and it's yours for nothing. Anything a plan lists that isn't built says "Soon". Which
+plan you have is kept in this browser with the other preferences, which anybody could change by
+hand, so it has to move to the account before it costs money. Going back to Free takes nothing
+off a site.
 
 ## Templates
 
@@ -519,8 +522,8 @@ else in it. It's also the picture in the browser tab, unless Settings has an emo
 Logos often come as SVG files, which can't be stored for the reason above. The browser draws
 one as an ordinary picture first, 1000 pixels along its longest side.
 
-It's listed under Plus, and the Theme tab says so, but nothing is locked: there's no Plus to buy
-yet, so locking it would only take it away from everybody.
+It's part of Plus, so on Free the Theme tab offers that instead. A site that already has a logo
+keeps it, and can still change it, whatever plan you're on.
 
 ### Preview no longer jumps to the top
 

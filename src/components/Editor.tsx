@@ -52,6 +52,8 @@ import { externalLinkPrompt, isOpenable } from "./LinkPrompt";
 import PreviewOverlay from "./PreviewOverlay";
 import PublishDialog from "./PublishDialog";
 import SettingsDialog from "./SettingsDialog";
+import PlanDialog from "./PlanDialog";
+import type { PaidPlan } from "@/lib/plans";
 
 const STORAGE_KEY = SITE_KEY;
 const CURRENT_KEY = "sitebuilder:current-project:v1";
@@ -125,6 +127,8 @@ export default function Editor() {
   const [showPreview, setShowPreview] = useState(false);
   const [showPublish, setShowPublish] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  /** The plan being looked at, while that window is open. */
+  const [getting, setGetting] = useState<{ plan: PaidPlan; yearly?: boolean } | null>(null);
   const [showInbox, setShowInbox] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const prefs = usePrefs();
@@ -660,7 +664,7 @@ export default function Editor() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key !== "z" && key !== "y") return;
-      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings) return;
+      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || getting) return;
       // Boxes that aren't part of the site keep the browser's own undo.
       if (e.target instanceof Element && e.target.closest("[data-native-undo]")) return;
       e.preventDefault();
@@ -668,14 +672,15 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings]);
+  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings, getting]);
 
   // Escape closes the topmost layer. A dialog handles its own Escape first, so
   // answering one doesn't also close the preview underneath.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || dialogOpen) return;
-      if (showAccount) setShowAccount(false);
+      if (getting) setGetting(null);
+      else if (showAccount) setShowAccount(false);
       else if (showInbox) setShowInbox(false);
       else if (showSettings) setShowSettings(false);
       else if (showPublish) setShowPublish(false);
@@ -683,7 +688,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showPreview, showPublish, showAccount, showInbox, showSettings, dialogOpen]);
+  }, [showPreview, showPublish, showAccount, showInbox, showSettings, getting, dialogOpen]);
 
   /** Apply a change to the page currently being edited. */
   const updateActivePage = useCallback(
@@ -979,7 +984,7 @@ export default function Editor() {
   // a key pressed in there is never heard out here. Set up afresh each time, so
   // they always act on what's on screen now.
   const covered =
-    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings;
+    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || !!getting;
   useEffect(() => {
     const press = (what: unknown) => {
       if (covered) return;
@@ -1410,6 +1415,7 @@ export default function Editor() {
             onDuplicateSaved={copySaved}
             onOpenFile={() => fileInput.current?.click()}
             onSettings={() => setShowSettings(true)}
+            onGetPlan={(plan, yearly) => setGetting({ plan, yearly })}
             account={
               account.status === "asking"
                 ? null
@@ -1469,8 +1475,16 @@ export default function Editor() {
               setShowSettings(false);
               setShowAccount(true);
             }}
+            onPlan={() => {
+              setShowSettings(false);
+              setGetting({ plan: prefs.plan === "free" ? "plus" : prefs.plan });
+            }}
             onClose={() => setShowSettings(false)}
           />
+        )}
+
+        {getting && (
+          <PlanDialog start={getting.plan} startYearly={getting.yearly} onClose={() => setGetting(null)} />
         )}
 
         {showInbox && user && (
@@ -1865,36 +1879,52 @@ export default function Editor() {
               {tab === "theme" ? (
                 <>
                   <div className="mb-4 border-b border-slate-100 pb-4">
-                    <FieldList
-                      fields={site.logo ? [...LOGO_FIELD, ...LOGO_SIZE] : LOGO_FIELD}
-                      values={{ ...site, logoHeight: site.logoHeight ?? LOGO_HEIGHT }}
-                      onChange={(key, value) => setSite((s) => ({ ...s, [key]: value || undefined }))}
-                    />
-                    {site.logo && (
-                      <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700">
-                        <input
-                          type="checkbox"
-                          autoComplete="off"
-                          checked={!!site.logoName}
-                          onChange={(e) => {
-                            const logoName = e.target.checked || undefined;
-                            setSite((s) => ({ ...s, logoName }));
-                          }}
-                          className="accent-indigo-600"
+                    {site.logo || prefs.plan !== "free" ? (
+                      <>
+                        <FieldList
+                          fields={site.logo ? [...LOGO_FIELD, ...LOGO_SIZE] : LOGO_FIELD}
+                          values={{ ...site, logoHeight: site.logoHeight ?? LOGO_HEIGHT }}
+                          onChange={(key, value) => setSite((s) => ({ ...s, [key]: value || undefined }))}
                         />
-                        Show the site&apos;s name next to it
-                      </label>
+                        {site.logo && (
+                          <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                            <input
+                              type="checkbox"
+                              autoComplete="off"
+                              checked={!!site.logoName}
+                              onChange={(e) => {
+                                const logoName = e.target.checked || undefined;
+                                setSite((s) => ({ ...s, logoName }));
+                              }}
+                              className="accent-indigo-600"
+                            />
+                            Show the site&apos;s name next to it
+                          </label>
+                        )}
+                        <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+                          Goes at the top of every page, and in the browser tab unless Settings has an
+                          emoji for that.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                          Your logo
+                          <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                            Plus
+                          </span>
+                        </p>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+                          Put it at the top of every page and in the browser tab. Plus is free for now.
+                        </p>
+                        <button
+                          onClick={() => setGetting({ plan: "plus" })}
+                          className="mt-2.5 w-full rounded-md bg-indigo-600 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                        >
+                          Get Plus
+                        </button>
+                      </>
                     )}
-                    <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-                      Goes at the top of every page, and in the browser tab unless Settings has an
-                      emoji for that.
-                    </p>
-                    <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                      <span className="mr-1.5 rounded-full bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700">
-                        Plus
-                      </span>
-                      Free for everyone until the Plus plan is ready.
-                    </p>
                   </div>
                   <FieldList
                     fields={THEME_FIELDS}

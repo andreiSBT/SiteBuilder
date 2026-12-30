@@ -119,7 +119,7 @@ KNOWS.unshift(
   },
   {
     ask: /\b(free|pay|paying|cost\w*|price of (?:this|the app)|how much is (?:this|it)|charge\w*|subscription|expensive|a month|money)\b/i,
-    say: "It's free to use right now, and nothing here charges you. The paid plans on the home page aren't switched on yet.",
+    say: "It's free to use right now, and nothing here charges you. Plus and Studio are free for now too: press Get it under Pricing on the home page, or in Settings.",
   },
   {
     ask: /\b(google|search engines?|seo|people find|show up|findable|come up when)\b/i,
@@ -143,7 +143,7 @@ KNOWS.unshift(
   },
   {
     ask: /\b(logo|favicon|icon)\b/i,
-    say: "Open the Theme tab and choose your logo at the top. It goes at the top of every page and in the browser tab. Settings can put an emoji in the tab instead.",
+    say: "Open the Theme tab and choose your logo at the top. It's part of Plus, which is free for now. It goes at the top of every page and in the browser tab. Settings can put an emoji in the tab instead.",
   },
   {
     ask: /\b(who can see|private|secret|public|anyone (?:see|find)|everyone see|safe|steal|copy it)\b/i,
