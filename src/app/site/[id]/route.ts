@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import { get } from "@vercel/blob";
 import { VALID_ID, sitePath } from "@/lib/liveSite";
+import { countVisit } from "@/lib/visitStore";
 
 const MISSING = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Page not found</title>
@@ -28,7 +30,7 @@ const SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandb
  * be up to a minute behind, which would make a page look broken right after
  * it was changed.
  */
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const notFound = () =>
     new Response(MISSING, {
@@ -41,6 +43,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   try {
     const blob = await get(sitePath(id), { access: "private", useCache: false });
     if (!blob || blob.statusCode !== 200 || !blob.stream) return notFound();
+    // Once the page is on its way, so nobody waits for it or misses out if it fails.
+    after(() => countVisit(request, id).catch((e) => console.error("Visit not counted:", e)));
     return new Response(blob.stream, {
       headers: {
         "content-type": "text/html; charset=utf-8",

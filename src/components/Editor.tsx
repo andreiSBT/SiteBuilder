@@ -53,6 +53,7 @@ import PreviewOverlay from "./PreviewOverlay";
 import PublishDialog from "./PublishDialog";
 import SettingsDialog from "./SettingsDialog";
 import PlanDialog from "./PlanDialog";
+import VisitorsDialog from "./VisitorsDialog";
 import type { PaidPlan } from "@/lib/plans";
 
 const STORAGE_KEY = SITE_KEY;
@@ -131,6 +132,7 @@ export default function Editor() {
   const [getting, setGetting] = useState<{ plan: PaidPlan; yearly?: boolean } | null>(null);
   const [showInbox, setShowInbox] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showVisitors, setShowVisitors] = useState(false);
   const prefs = usePrefs();
   useLook(prefs.look);
   /**
@@ -664,7 +666,7 @@ export default function Editor() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key !== "z" && key !== "y") return;
-      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || getting) return;
+      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || getting) return;
       // Boxes that aren't part of the site keep the browser's own undo.
       if (e.target instanceof Element && e.target.closest("[data-native-undo]")) return;
       e.preventDefault();
@@ -672,7 +674,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings, getting]);
+  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, getting]);
 
   // Escape closes the topmost layer. A dialog handles its own Escape first, so
   // answering one doesn't also close the preview underneath.
@@ -680,6 +682,7 @@ export default function Editor() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || dialogOpen) return;
       if (getting) setGetting(null);
+      else if (showVisitors) setShowVisitors(false);
       else if (showAccount) setShowAccount(false);
       else if (showInbox) setShowInbox(false);
       else if (showSettings) setShowSettings(false);
@@ -688,7 +691,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showPreview, showPublish, showAccount, showInbox, showSettings, getting, dialogOpen]);
+  }, [showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, getting, dialogOpen]);
 
   /** Apply a change to the page currently being edited. */
   const updateActivePage = useCallback(
@@ -984,7 +987,7 @@ export default function Editor() {
   // a key pressed in there is never heard out here. Set up afresh each time, so
   // they always act on what's on screen now.
   const covered =
-    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || !!getting;
+    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || !!getting;
   useEffect(() => {
     const press = (what: unknown) => {
       if (covered) return;
@@ -1483,6 +1486,20 @@ export default function Editor() {
           />
         )}
 
+        {/* Stays underneath while a plan is got, to come back to. */}
+        {showVisitors && (
+          <VisitorsDialog
+            site={site}
+            hasPlan={prefs.plan !== "free"}
+            onGetPlan={() => setGetting({ plan: "plus" })}
+            onPublish={() => {
+              setShowVisitors(false);
+              setShowPublish(true);
+            }}
+            onClose={() => setShowVisitors(false)}
+          />
+        )}
+
         {getting && (
           <PlanDialog start={getting.plan} startYearly={getting.yearly} onClose={() => setGetting(null)} />
         )}
@@ -1513,6 +1530,10 @@ export default function Editor() {
               setSite((s) => publishedTo(s, where, { ...record, at: Date.now() }))
             }
             onGone={(where) => setSite((s) => noLongerAt(s, where))}
+            onVisitors={() => {
+              setShowPublish(false);
+              setShowVisitors(true);
+            }}
             unsaved={!prefs.autosave && (!projectId || changed)}
             onClose={() => setShowPublish(false)}
           />
@@ -1618,6 +1639,7 @@ export default function Editor() {
                 ...(user
                   ? [{ label: "Messages", badge: unreadHere, onClick: () => setShowInbox(true) }]
                   : []),
+                { label: "Visitors", onClick: () => setShowVisitors(true) },
                 { label: "Settings", onClick: () => setShowSettings(true) },
                 ...(account.status === "asking"
                   ? []
@@ -1882,11 +1904,26 @@ export default function Editor() {
                     {site.logo || prefs.plan !== "free" ? (
                       <>
                         <FieldList
-                          fields={site.logo ? [...LOGO_FIELD, ...LOGO_SIZE] : LOGO_FIELD}
+                          fields={site.logo && !site.logoHidden ? [...LOGO_FIELD, ...LOGO_SIZE] : LOGO_FIELD}
                           values={{ ...site, logoHeight: site.logoHeight ?? LOGO_HEIGHT }}
                           onChange={(key, value) => setSite((s) => ({ ...s, [key]: value || undefined }))}
                         />
                         {site.logo && (
+                          <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                            <input
+                              type="checkbox"
+                              autoComplete="off"
+                              checked={!site.logoHidden}
+                              onChange={(e) => {
+                                const logoHidden = !e.target.checked || undefined;
+                                setSite((s) => ({ ...s, logoHidden }));
+                              }}
+                              className="accent-indigo-600"
+                            />
+                            Show it at the top of the pages
+                          </label>
+                        )}
+                        {site.logo && !site.logoHidden && (
                           <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-700">
                             <input
                               type="checkbox"
@@ -1902,8 +1939,9 @@ export default function Editor() {
                           </label>
                         )}
                         <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-                          Goes at the top of every page, and in the browser tab unless Settings has an
-                          emoji for that.
+                          {site.logoHidden
+                            ? "Only in the browser tab now, unless Settings has an emoji for that."
+                            : "Goes at the top of every page, and in the browser tab unless Settings has an emoji for that."}
                         </p>
                       </>
                     ) : (

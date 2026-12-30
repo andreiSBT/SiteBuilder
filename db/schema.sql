@@ -53,3 +53,22 @@ create table if not exists messages (
   created_at timestamptz not null default now()
 );
 create index if not exists messages_inbox_idx on messages (inbox_id, created_at desc);
+
+-- How many people opened a page at /site/<id>, a row a day. No owner here: a page
+-- can be put online without an account, and its key is what shows whose it is.
+create table if not exists visits (
+  site_id text not null,
+  day date not null,
+  visitors integer not null default 0,
+  views integer not null default 0,
+  primary key (site_id, day)
+);
+
+-- Who has been already today, so nobody is counted twice. The hash is different for
+-- every site and every day, and yesterday's are thrown away.
+create table if not exists visits_seen (
+  day date not null,
+  site_id text not null,
+  visitor text not null,
+  primary key (day, site_id, visitor)
+);

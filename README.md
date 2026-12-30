@@ -517,7 +517,8 @@ The address points at wherever the builder was running. A picture added on
 At the top of the **Theme** tab. It takes the place of the site's name in the bar at the top,
 or sits next to it if you tick the box, and clicking it goes to the first page. A site with
 one page has no menu, so no bar either, until it has a logo: then it gets one with nothing
-else in it. It's also the picture in the browser tab, unless Settings has an emoji.
+else in it. It's also the picture in the browser tab, unless Settings has an emoji. Untick *Show it
+at the top of the pages* and the tab is the only place it's used.
 
 Logos often come as SVG files, which can't be stored for the reason above. The browser draws
 one as an ordinary picture first, 1000 pixels along its longest side.
@@ -722,6 +723,26 @@ vercel blob del sites/<id>.html      # take one down
 
 If it's ever a real problem, Vercel's Firewall can rate-limit `/api/site` without touching
 the rest of the app.
+
+### Counting visitors
+
+*Visitors*, behind the dots, shows how many people opened the page each day. The page is served
+from here, so `/site/<id>` counts them as it goes past (`src/lib/visitStore.ts`): there's no script
+in the page, no cookie, and pages published before this existed are counted too.
+
+- **A person counts once a day.** They're told apart by a hash of their address and browser that
+  is different for every site and every day, and yesterday's hashes are deleted. What's kept is
+  two numbers a day.
+- **Not everything that asks for a page is a person.** Search engines, chat apps drawing a link's
+  card and the check above are left out. So are you, when you open it from the builder. Type the
+  address in yourself and you do count.
+- **The edit key is what shows them**, so it works without an account.
+- **Only on a Sitebuilder link.** A page on your own Vercel or GitHub never comes past here, and
+  counting it would mean putting a script in it that reports home.
+- Days start at midnight in UTC, not where you are.
+
+It's part of Plus, but everyone's are counted, so the numbers are there when you get it. After
+pulling this, run `npm run db:setup` once for the two new tables.
 
 ### What a shared link looks like
 

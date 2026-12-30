@@ -127,7 +127,7 @@ KNOWS.unshift(
   },
   {
     ask: /\b(how many (?:people|visitors|views|customers)|visitors|views|stats|statistics|who(?:s| has|s been)? (?:visited|looked|seen|looking))\b/i,
-    say: "I can't count visitors yet. What people send through your contact form turns up under Messages.",
+    say: "Press the dots at the top, then Visitors. It shows how many people came each day. It's part of Plus, which is free for now.",
   },
   {
     ask: /\b(slow|broken|not working|doesnt work|isnt working|wont (?:work|load|open|save|let)|keeps? (?:crashing|freezing)|bug|glitch\w*|stuck|frozen)\b/i,

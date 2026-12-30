@@ -62,7 +62,7 @@ src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
 src/lib/aiNotes.ts    what Claude is told about a page, and carrying out its answer
 src/lib/history.ts    undo and redo; src/lib/merge.ts puts AI edits onto a changed page
 src/app/api/…         ai/, publish/, site/, image/, check/,
-                      auth/, account/, projects/, inbox/, messages/
+                      auth/, account/, projects/, inbox/, messages/, visits/
 ```
 
 `Editor.tsx` holds `site` state and passes it down; there is no store, no context for it,

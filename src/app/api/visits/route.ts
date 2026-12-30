@@ -1,0 +1,21 @@
+import { VALID_ID, keyMatches } from "@/lib/liveSite";
+import { jsonError } from "@/lib/publishShared";
+import { visitsTo } from "@/lib/visitStore";
+
+/**
+ * How many people have been to a page, for whoever can change it. A POST so that
+ * the key isn't in an address, where logs would keep it.
+ */
+export async function POST(request: Request) {
+  const body = await request.json().catch(() => null);
+  const id = body?.id;
+  if (typeof id !== "string" || !VALID_ID.test(id) || !keyMatches(id, body.editKey)) {
+    return jsonError("Only the person who made this page can see its visitors.", 403);
+  }
+  if (!process.env.DATABASE_URL) return jsonError("Visitors aren't counted here.", 503);
+  try {
+    return Response.json({ days: await visitsTo(id) }, { headers: { "cache-control": "no-store" } });
+  } catch {
+    return jsonError("Couldn't get the numbers. Try again in a moment.", 502);
+  }
+}

@@ -148,3 +148,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sb-blocky *, .sb-pop, .sb-dots i { animation: none !important; }
 }
+
+/* A chart's bars. A shade of their own in the dark: the buttons' is too close to the panel. */
+.sb-bar { background-color: #4f46e5; }
+[data-look="dark"] .sb-bar { background-color: #7c74f5; }

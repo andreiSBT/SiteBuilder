@@ -75,6 +75,8 @@ export type Site = {
   logo?: string;
   /** How tall it is, in px. */
   logoHeight?: number;
+  /** Not on the pages: only in the browser tab. */
+  logoHidden?: boolean;
   /** Keep the name as well, next to the logo. */
   logoName?: boolean;
   /** An emoji for the browser tab. Without one, it's the logo. */

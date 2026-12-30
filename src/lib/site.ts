@@ -82,7 +82,7 @@ export function emptySite(): Site {
 }
 
 /** Off unless they're on, so an old project comes through unchanged. */
-const SWITCHES = ["unlisted", "navScrolls", "night", "newTabs", "logoName"] as const;
+const SWITCHES = ["unlisted", "navScrolls", "night", "newTabs", "logoName", "logoHidden"] as const;
 
 /** English first: it's what a site without a language says it is. */
 export const LANGUAGES = [

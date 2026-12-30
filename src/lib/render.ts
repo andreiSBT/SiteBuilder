@@ -284,7 +284,7 @@ body:has(.page:not([hidden]) .site-footer--bottom) .page:not([hidden]) { flex: 1
   flex-wrap: wrap;
 }
 .nav-brand { font-weight: 700; text-decoration: none; color: var(--text); margin-right: auto; }${
-    logoUrl(site)
+    logoOnPage(site)
       ? `
 .nav-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .nav-brand img { display: block; height: ${logoHeight}px; width: auto; max-width: 100%; min-width: 0; object-fit: contain; object-position: left; }`
@@ -345,9 +345,12 @@ function logoUrl(site: Site): string {
   return /^(#|mailto:|tel:)/i.test(url) ? "" : url;
 }
 
+/** The same, where it's wanted on the pages themselves. */
+const logoOnPage = (site: Site) => (site.logoHidden ? "" : logoUrl(site));
+
 /** What's at the left of the bar: the logo, the name, or both. */
 function brandHtml(site: Site): string {
-  const logo = logoUrl(site);
+  const logo = logoOnPage(site);
   if (!logo) return esc(site.title);
   // Said once: a screen reader would otherwise read the name twice.
   const alt = site.logoName ? "" : site.title || "Home";
@@ -360,7 +363,7 @@ function brandHtml(site: Site): string {
  */
 function navHtml(site: Site, activeSlug: string): string {
   const linked = site.nav && site.pages.length > 1;
-  if (!site.pages.length || (!linked && !logoUrl(site))) return "";
+  if (!site.pages.length || (!linked && !logoOnPage(site))) return "";
   const links = site.pages
     .map(
       (p) =>

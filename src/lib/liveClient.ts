@@ -1,3 +1,5 @@
+import type { VisitDay } from "./visitStore";
+
 /**
  * Talking to the live-site store from the browser.
  *
@@ -67,4 +69,23 @@ export async function removeLiveSite(id: string): Promise<void> {
   }
   // The account let go of it as well, so it has to be told again next time.
   localStorage.removeItem(ownedStore(id));
+}
+
+/** Who's been to a page, day by day. Throws words to show. */
+export async function fetchVisits(id: string): Promise<VisitDay[]> {
+  let response: Response;
+  try {
+    response = await fetch("/api/visits", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, editKey: recallKey(id) }),
+    });
+  } catch {
+    throw new Error("Check your internet connection.");
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(data?.days)) {
+    throw new Error(data?.error ?? "Try again in a moment.");
+  }
+  return data.days;
 }

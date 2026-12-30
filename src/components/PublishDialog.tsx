@@ -58,6 +58,7 @@ export default function PublishDialog({
   unsaved,
   onPublished,
   onGone,
+  onVisitors,
   onClose,
 }: {
   site: Site;
@@ -68,6 +69,7 @@ export default function PublishDialog({
   onPublished: (host: string, record: { url: string; repoUrl?: string; id?: string; name?: string }) => void;
   /** Taken down, or not wanted as this site's link any more. */
   onGone: (host: string) => void;
+  onVisitors: () => void;
   onClose: () => void;
 }) {
   const { own, live, main } = addressOf(site);
@@ -255,6 +257,11 @@ export default function PublishDialog({
         )}
         {problem}
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-slate-100 pt-4">
+          {!own && canChange && (
+            <button onClick={onVisitors} disabled={busy} className={plain}>
+              Visitors
+            </button>
+          )}
           <button onClick={() => pick(updatable ?? "vercel")} disabled={busy} className={plain}>
             {own ? "Change link" : "Use your own link"}
           </button>
