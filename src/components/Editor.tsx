@@ -55,6 +55,7 @@ import {
   GoToPageContext,
   InlineSyncContext,
   PagesContext,
+  SetLinkContext,
   ThemeContext,
 } from "./Inspector";
 import { Tip } from "./Tooltip";
@@ -827,6 +828,24 @@ export default function Editor() {
         b.id === selectedId ? { ...b, props: { ...b.props, [key]: value } } : b
       ),
     }));
+
+  const setLink = useCallback(
+    (path: string, value: string) =>
+      setSite((s) => ({
+        ...s,
+        pages: s.pages.map((page) =>
+          page.blocks.some((b) => b.id === selectedId)
+            ? {
+                ...page,
+                blocks: page.blocks.map((b) =>
+                  b.id === selectedId ? { ...b, props: setByPath(b.props, path, value) } : b
+                ),
+              }
+            : page
+        ),
+      })),
+    [setSite, selectedId]
+  );
 
   const removeBlock = (id: string) => {
     updateActivePage((page) => ({ ...page, blocks: page.blocks.filter((b) => b.id !== id) }));
@@ -2206,11 +2225,15 @@ export default function Editor() {
                       onTakeOver={connectForm}
                     />
                   )}
-                  <FieldList
-                    fields={blockDef(selected.type).fields}
-                    values={selected.props}
-                    onChange={updateProp}
-                  />
+                  <SetLinkContext.Provider value={setLink}>
+                    {/* Afresh for each block, or one's half-typed address would show on the next. */}
+                    <FieldList
+                      key={selected.id}
+                      fields={blockDef(selected.type).fields}
+                      values={selected.props}
+                      onChange={updateProp}
+                    />
+                  </SetLinkContext.Provider>
                 </>
               ) : (
                 <p className="py-8 text-center text-xs leading-relaxed text-slate-400">

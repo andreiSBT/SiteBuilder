@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FONT_OPTIONS, normalizeUrl } from "@/lib/blocks";
+import { linkProblem } from "@/lib/checkLink";
 import ColorPicker from "./ColorPicker";
 import Select from "./Select";
 import { Tip } from "./Tooltip";
@@ -61,6 +62,8 @@ export default function FormatBar({
   const [showLink, setShowLink] = useState(false);
   const [href, setHref] = useState("");
   const [look, setLook] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const existing = selection.link;
   const nothingSelected = selection.collapsed;
@@ -74,6 +77,7 @@ export default function FormatBar({
       if (!open) {
         setHref(existing?.href ?? "");
         setLook(existing?.look ?? false);
+        setProblem(null);
       }
       return !open;
     });
@@ -105,9 +109,33 @@ export default function FormatBar({
     return () => window.removeEventListener("resize", measure);
   }, []);
 
-  const apply = () => {
+  /** What's selected right now, for after a wait. Null once the bar has gone. */
+  const latest = useRef<SelectionState | null>(selection);
+  useEffect(() => {
+    latest.current = selection;
+    return () => {
+      latest.current = null;
+    };
+  }, [selection]);
+
+  const apply = async (anyway = false) => {
     const target = normalizeUrl(href.trim());
-    if (!target) return;
+    if (!target || checking) return;
+    // Only how it looks is changing.
+    if (!anyway && target !== existing?.href) {
+      const { width, height } = selection.rect;
+      setChecking(true);
+      setProblem(null);
+      const wrong = await linkProblem(target);
+      const now = latest.current;
+      if (!now) return;
+      setChecking(false);
+      if (wrong) return setProblem(`${wrong} Nothing has changed.`);
+      // The link goes on whatever is selected when it lands, and that's something else now.
+      if (now.rect.width !== width || now.rect.height !== height || now.link?.href !== existing?.href) {
+        return setProblem("You've selected something else since. Press it again to link that.");
+      }
+    }
     onCommand({ type: "sb:cmd", cmd: "link", value: { href: target, look } });
     setShowLink(false);
   };
@@ -227,7 +255,11 @@ export default function FormatBar({
             spellCheck={false}
             value={href}
             placeholder="example.com or an email address"
-            onChange={(e) => setHref(e.target.value)}
+            readOnly={checking}
+            onChange={(e) => {
+              setHref(e.target.value);
+              setProblem(null);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") apply();
             }}
@@ -242,7 +274,11 @@ export default function FormatBar({
                   { value: "", label: "…or a page in this site" },
                   ...pages.map((p) => ({ value: `#${p.slug}`, label: p.name })),
                 ]}
-                onChange={(value) => value && setHref(value)}
+                onChange={(value) => {
+                  if (!value || checking) return;
+                  setHref(value);
+                  setProblem(null);
+                }}
               />
             </div>
           )}
@@ -260,14 +296,22 @@ export default function FormatBar({
             </span>
             Make it look like a button
           </button>
+          {problem && (
+            <div role="alert" className="mt-2 break-words rounded-md bg-rose-50 px-2 py-1.5 text-[11px] leading-relaxed text-rose-700">
+              {problem}
+              <button type="button" onClick={() => apply(true)} className="mt-0.5 block font-semibold hover:underline">
+                Use it anyway
+              </button>
+            </div>
+          )}
           <div className="mt-2 flex gap-1.5">
             <button
               type="button"
-              disabled={!href.trim()}
-              onClick={apply}
+              disabled={!href.trim() || checking}
+              onClick={() => apply()}
               className="flex-1 rounded bg-indigo-600 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
             >
-              {existing ? "Update link" : "Make it a link"}
+              {checking ? "Checking…" : existing ? "Update link" : "Make it a link"}
             </button>
             {existing && (
               <button

@@ -1,8 +1,10 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { DEFAULT_THEME, normalizeUrl } from "@/lib/blocks";
+import { linkProblem } from "@/lib/checkLink";
 import ColorPicker from "./ColorPicker";
+import { useDialog } from "./Dialogs";
 import ImageField from "./ImageField";
 import Select from "./Select";
 import TextField from "./TextField";
@@ -26,6 +28,12 @@ export const ThemeContext = createContext<Theme>(DEFAULT_THEME);
  * element instead of the whole document being rebuilt under the caret.
  */
 export const InlineSyncContext = createContext<(path: string, html: string) => void>(() => {});
+
+/**
+ * Sets a link on the block that's selected now, whatever is selected by the time
+ * it's called: an address is looked at first, and nobody waits for that.
+ */
+export const SetLinkContext = createContext<(path: string, value: string) => void>(() => {});
 
 const inputClass =
   "w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
@@ -179,7 +187,7 @@ function FieldInput({
       return (
         <div>
           {label}
-          <PageLinkInput value={value} onChange={onChange} />
+          <PageLinkInput value={value} path={path ?? field.key} onChange={onChange} />
         </div>
       );
 
@@ -202,9 +210,11 @@ function FieldInput({
 /** Choose one of this site's pages, or type any other URL. */
 function PageLinkInput({
   value,
+  path,
   onChange,
 }: {
   value: unknown;
+  path: string;
   onChange: (value: unknown) => void;
 }) {
   const pages = useContext(PagesContext);
@@ -231,17 +241,7 @@ function PageLinkInput({
 
       {mode === "custom" && (
         <>
-          <input
-            autoComplete="off"
-            className={inputClass}
-            value={current}
-            placeholder="example.com  or  you@example.com"
-            onChange={(e) => onChange(e.target.value)}
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-          />
-          <LinkHint typed={current} />
+          <TypedLink current={current} path={path} />
         </>
       )}
       {matched && (
@@ -259,6 +259,110 @@ function PageLinkInput({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * An address being typed. It only becomes the link once it's been left or Enter is
+ * pressed, and there turns out to be a page at it.
+ */
+function TypedLink({ current, path }: { current: string; path: string }) {
+  const setLink = useContext(SetLinkContext);
+  const dialog = useDialog();
+  const [draft, setDraft] = useState(current);
+  const [from, setFrom] = useState(current);
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Changed some other way: undo, or Blocky.
+  if (from !== current) {
+    setFrom(current);
+    setDraft(current);
+    setChecking(false);
+    setProblem(null);
+  }
+
+  /** Goes up whenever a check under way stops mattering. */
+  const turn = useRef(0);
+  useEffect(() => {
+    turn.current++;
+  }, [current]);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
+  const finish = async () => {
+    if (draft === current || checking || problem) return;
+    const mine = ++turn.current;
+    setChecking(true);
+    const wrong = await linkProblem(draft);
+    if (mine !== turn.current) return;
+    setChecking(false);
+    if (!wrong) return setLink(path, draft);
+    if (here.current) return setProblem(wrong);
+    // They've gone on to another block, where nothing here would be seen.
+    const anyway = await dialog.confirm({
+      title: "That link wasn't changed",
+      message: wrong,
+      confirmLabel: "Use it anyway",
+      cancelLabel: "Leave it as it was",
+    });
+    if (anyway) setLink(path, draft);
+  };
+
+  return (
+    <>
+      <input
+        data-native-undo
+        aria-label="Address"
+        autoComplete="off"
+        className={inputClass}
+        value={draft}
+        placeholder="example.com  or  you@example.com"
+        onChange={(e) => {
+          turn.current++;
+          setDraft(e.target.value);
+          setChecking(false);
+          setProblem(null);
+        }}
+        onBlur={finish}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") finish();
+        }}
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
+      />
+      {checking ? (
+        <p role="status" className="text-[11px] leading-relaxed text-slate-500">
+          Checking that it&apos;s there…
+        </p>
+      ) : problem ? (
+        <div role="alert" className="break-words rounded-md bg-rose-50 px-2.5 py-2 text-[11px] leading-relaxed text-rose-700">
+          {problem} The link hasn&apos;t changed.
+          <div className="mt-1 flex gap-3 font-semibold">
+            <button type="button" onClick={() => setLink(path, draft)} className="hover:underline">
+              Use it anyway
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(current);
+                setProblem(null);
+              }}
+              className="hover:underline"
+            >
+              Put the old one back
+            </button>
+          </div>
+        </div>
+      ) : (
+        <LinkHint typed={draft} />
+      )}
+    </>
   );
 }
 

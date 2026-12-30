@@ -643,6 +643,18 @@ Three things were found and closed:
 There are also **no `<form>` elements**, so the browser's own "Please fill in this field"
 validation bubbles can never appear.
 
+### A link is looked at before it's used
+
+Type an address for a button or for words, and it's checked before the link changes
+(`src/lib/checkLink.ts`, through the same `/api/check` as a published page). If there's no page
+there you're told, and the old link stays. *Use it anyway* is there because the page may not be up
+yet, and because a check can be wrong. Only web addresses are checked, not emails, phone numbers or your
+own pages.
+
+So a button's address isn't applied as you type any more, but when you leave the box or press Enter.
+By then you may be on another block, so the answer goes to the block it was typed for, and a problem
+comes as a dialog.
+
 ## Links that leave your site
 
 In the preview, clicking a button that points anywhere other than one of your pages
