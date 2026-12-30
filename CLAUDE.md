@@ -59,6 +59,7 @@ src/lib/inlineEditor.ts     runs *inside* the preview iframe, never in an export
 src/lib/dragBlocks.ts       ditto — dragging blocks up and down the page
 src/lib/dropPictures.ts     ditto — dropping a picture file on the page
 src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
+src/lib/pictureHandles.ts   ditto — dragging a picture bigger or smaller
 src/lib/aiNotes.ts    what Claude is told about a page, and carrying out its answer
 src/lib/pages.ts       renaming and deleting a page, for the editor and Blocky alike
 src/lib/pastedPicture.ts    finding the picture in what was pasted
@@ -91,7 +92,7 @@ selecting a block moves the outline by `postMessage` rather than re-rendering.
 there adds a step to the browser's history, and Back stops leaving the editor.
 
 **The preview is sandboxed and the app cannot reach into it.** The two halves talk by
-`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:history`, `sb:key`, `sb:ready`, `sb:file` and `sb:paste` come out, `sb:cmd` goes in.
+`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:size`, `sb:history`, `sb:key`, `sb:ready`, `sb:file` and `sb:paste` come out, `sb:cmd` goes in.
 `allow-popups` and `allow-modals` are deliberately not granted. Anything that drags must
 bracket itself with `sb:dragging`, or the app will replace the document mid-drag and take
 away the handle the pointer is holding.

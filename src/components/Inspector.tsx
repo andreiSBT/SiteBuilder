@@ -46,10 +46,17 @@ type Props = {
   path?: string;
 };
 
+/** "any" is any choice but "none", which is also what one that was never made means. */
+function isWanted({ when }: Field, values: Props["values"]): boolean {
+  if (!when) return true;
+  const chosen = String(values[when.key] ?? "none");
+  return when.is === "any" ? chosen !== "none" : chosen === when.is;
+}
+
 export function FieldList({ fields, values, onChange, path }: Props) {
   return (
     <div className="flex flex-col gap-3.5">
-      {fields.map((field) => (
+      {fields.filter((field) => isWanted(field, values)).map((field) => (
         <FieldInput
           key={field.key}
           field={field}
@@ -116,7 +123,7 @@ function FieldInput({
     case "number": {
       const min = field.min ?? 0;
       const max = field.max ?? 100;
-      const current = Number(value ?? min);
+      const current = Number(value ?? field.usual ?? min);
       return (
         <div>
           {label}

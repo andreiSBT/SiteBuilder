@@ -1,5 +1,6 @@
 import { BLOCKS, FONT_STACKS, cleanTheme, esc, normalizeUrl } from "./blocks";
 import { boxHandlesScript } from "./boxHandles";
+import { pictureHandlesScript } from "./pictureHandles";
 import { blockDragScript } from "./dragBlocks";
 import { dropPicturesScript } from "./dropPictures";
 import { inlineEditorScript } from "./inlineEditor";
@@ -842,7 +843,15 @@ ${siteCss(site)}${night === "always" ? nightCss(night) : ""}${night === "button"
   cursor: nesw-resize;
 }
 .sb-bh--width { right: -7px; top: 50%; margin-top: -6px; cursor: ew-resize; }
-.sb-bh--size { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.sb-bh--size, .sb-bh--right { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.sb-bh--left { left: -7px; bottom: -7px; cursor: nesw-resize; }
+.sb-bh--tall { left: 50%; bottom: -7px; margin-left: -6px; cursor: ns-resize; }
+.sb-size {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  padding: 3px 9px; border-radius: 99px; background: #0f172a; color: #fff;
+  font: 600 12px/1.5 system-ui, sans-serif; white-space: nowrap;
+}
+.sb-size[hidden] { display: none; }
 /*
  * In the editor a button is something you drag, not something you press. The
  * hover lift moved it a pixel out from under the pointer, which took the hover
@@ -878,7 +887,7 @@ ${navHtml(site, page.slug)}<main>
 ${pageBlocks(page, site, true)}
     </section>
 </main>
-${inlineEditorScript()}${dropPicturesScript()}${blockDragScript()}${boxHandlesScript()}<script>
+${inlineEditorScript()}${dropPicturesScript()}${blockDragScript()}${boxHandlesScript()}${pictureHandlesScript()}<script>
 (function () {
   /*
    * Put the page back where it was.
@@ -920,6 +929,10 @@ ${inlineEditorScript()}${dropPicturesScript()}${blockDragScript()}${boxHandlesSc
     // Nothing inside the preview should navigate while you're editing.
     var link = e.target.closest("a");
     if (link) e.preventDefault();
+
+    // Letting go of a handle counts as a click on it. It isn't in any block, so
+    // the one just resized would be let go of too.
+    if (e.target.closest(".sb-box")) return;
 
     // Clicking a nav link switches the page you're editing.
     var navLink = e.target.closest("[data-nav]");

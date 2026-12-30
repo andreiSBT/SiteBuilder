@@ -165,6 +165,36 @@ export function applyBox(
   return next;
 }
 
+/** A picture's width as a share of the page, and its height as a share of that. In percent. */
+const PICTURE_SIZE = { width: { from: 10, to: 100, usual: 100 }, tall: { from: 10, to: 300, usual: 56 } } as const;
+
+function pictureNumber(value: unknown, key: keyof typeof PICTURE_SIZE): number {
+  const { from, to, usual } = PICTURE_SIZE[key];
+  const n = Number(value ?? NaN);
+  return Number.isFinite(n) ? Math.min(to, Math.max(from, n)) : usual;
+}
+
+const FRAME_WIDTH = 6;
+const FRAMES: Record<string, string> = { accent: "var(--accent)", black: "#000000", white: "#ffffff" };
+
+/** Drawn inside the picture's own size, so a thicker frame doesn't make it any wider. */
+function pictureFrame(p: BlockProps): string {
+  const kind = choice(p.frame, ["none", "accent", "black", "white", "own"], "none");
+  if (kind === "none") return "";
+  const own = /^#[0-9a-f]{6}$/i.test(String(p.frameColor)) ? String(p.frameColor) : "#000000";
+  const n = Number(p.frameWidth ?? NaN);
+  const width = Number.isFinite(n) ? Math.min(40, Math.max(1, n)) : FRAME_WIDTH;
+  return `box-sizing:border-box;border:${width}px solid ${kind === "own" ? own : FRAMES[kind]}`;
+}
+
+/** Write a dragged size back onto a picture. A height of its own is a shape of its own. */
+export function applySize(props: BlockProps, patch: Record<string, unknown>): BlockProps {
+  const next = { ...props };
+  if (patch.width !== undefined) next.width = pictureNumber(patch.width, "width");
+  if (patch.tall !== undefined) Object.assign(next, { shape: "own", tall: pictureNumber(patch.tall, "tall") });
+  return next;
+}
+
 /**
  * The inline style for a hand-placed button.
  *
@@ -434,10 +464,26 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
           { value: "square", label: "Square" },
           { value: "tall", label: "Tall (3:4)" },
           { value: "banner", label: "Banner (21:9)" },
+          { value: "own", label: "Your own height" },
         ],
       },
-      { key: "width", label: "How wide (% of the page)", type: "number", min: 20, max: 100, step: 5 },
+      { key: "tall", label: "How tall (% of its width)", type: "number", min: 10, max: 300, step: 1, usual: PICTURE_SIZE.tall.usual, when: { key: "shape", is: "own" } },
+      { key: "width", label: "How wide (% of the page)", type: "number", min: 10, max: 100, step: 1 },
       ALIGN_FIELD,
+      {
+        key: "frame",
+        label: "Frame",
+        type: "select",
+        options: [
+          { value: "none", label: "No frame" },
+          { value: "accent", label: "Theme colour" },
+          { value: "black", label: "Black" },
+          { value: "white", label: "White" },
+          { value: "own", label: "Your own colour" },
+        ],
+      },
+      { key: "frameColor", label: "Frame colour", type: "color", when: { key: "frame", is: "own" } },
+      { key: "frameWidth", label: "Frame thickness (px)", type: "number", min: 1, max: 40, step: 1, usual: FRAME_WIDTH, when: { key: "frame", is: "any" } },
     ],
     defaults: () => ({
       src: "https://picsum.photos/1200/700",
@@ -445,16 +491,21 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       caption: "",
       rounded: "yes",
       shape: "original",
+      tall: 56,
       width: 100,
       align: "center",
+      frame: "none",
+      frameColor: "#b7861b",
+      frameWidth: FRAME_WIDTH,
     }),
     toHtml: (p, _theme, o) => {
-      const shape = choice(p.shape, ["original", "wide", "photo", "square", "tall", "banner"], "original");
+      const shape = choice(p.shape, ["original", "wide", "photo", "square", "tall", "banner", "own"], "original");
       // A cropped picture has to be told what to do with the overflow, or the
       // browser squashes it instead of trimming it.
-      const crop = shape === "original" ? "" : ` style="aspect-ratio:${RATIOS[shape]};object-fit:cover;height:100%"`;
-      const w = Number(p.width);
-      const width = Number.isFinite(w) ? Math.min(100, Math.max(10, w)) : 100;
+      const ratio = shape === "own" ? `100/${pictureNumber(p.tall, "tall")}` : RATIOS[shape];
+      const crop = shape === "original" ? "" : `aspect-ratio:${ratio};object-fit:cover;height:100%;`;
+      const look = crop + pictureFrame(p);
+      const width = pictureNumber(p.width, "width");
       const align = choice(p.align, ["left", "center", "right"], "center");
       // Narrower than the page? Then it needs to be told which side to sit on.
       const place =
@@ -462,8 +513,8 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
           ? ""
           : `;max-width:${width}%;margin-inline:${align === "left" ? "0 auto" : align === "right" ? "auto 0" : "auto"}`;
       return `<section class="block">
-      <figure class="figure${p.rounded === "yes" ? " figure--rounded" : ""}" style="text-align:${esc(align)}${place}">
-        <img src="${escUrl(p.src)}" alt="${esc(p.alt)}" loading="lazy"${crop}>
+      <figure class="figure${p.rounded === "yes" ? " figure--rounded" : ""}" style="text-align:${esc(align)}${place}"${o?.edit ? ` data-size="${align}"` : ""}>
+        <img src="${escUrl(p.src)}" alt="${esc(p.alt)}" loading="lazy"${look ? ` style="${look}"` : ""}>
         ${p.caption ? `<figcaption${edit(o, "caption", "plain")}>${esc(p.caption)}</figcaption>` : ""}
       </figure>
     </section>`;

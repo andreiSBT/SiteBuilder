@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BLOCKS, BLOCK_ORDER, FONT_OPTIONS, applyBox, blockDef, newBlock } from "@/lib/blocks";
+import { BLOCKS, BLOCK_ORDER, FONT_OPTIONS, applyBox, applySize, blockDef, newBlock } from "@/lib/blocks";
 import { LOGO_HEIGHT, exportHtml, nightOf, previewHtml } from "@/lib/render";
 import { pageTouched } from "@/lib/history";
 import { recallKey, updateLiveSite } from "@/lib/liveClient";
@@ -673,8 +673,8 @@ export default function Editor() {
         }));
       } else if (data?.type === "sb:scroll") {
         if (typeof data.y === "number") frameScroll.current = data.y;
-      } else if (data?.type === "sb:box") {
-        // A button dragged, resized or rounded off on the page. The frame has
+      } else if (data?.type === "sb:box" || data?.type === "sb:size") {
+        // A button dragged, resized or rounded off on the page, or a picture resized. The frame has
         // already moved the pixels; this is the value catching up.
         const { block, prefix, patch } = data;
         if (typeof block !== "string" || !patch || typeof patch !== "object") return;
@@ -685,7 +685,7 @@ export default function Editor() {
             ...page,
             blocks: page.blocks.map((b) =>
               b.id === block
-                ? { ...b, props: applyBox(b.props, String(prefix ?? ""), patch) }
+                ? { ...b, props: data.type === "sb:size" ? applySize(b.props, patch) : applyBox(b.props, String(prefix ?? ""), patch) }
                 : b
             ),
           })),

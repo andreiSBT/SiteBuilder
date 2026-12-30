@@ -436,6 +436,18 @@ Two details that took a try to get right:
   quite get back to zero. The move handle lines up with the column's left edge, centre and
   right edge, and with the button's own starting point, whenever it comes within 7px.
 
+### Sizing a picture on the page
+
+A selected picture has three handles (`src/lib/pictureHandles.ts`): the bottom corners make it bigger
+or smaller, and the bottom edge makes it taller or shorter, trimming the picture rather than squashing
+it. A button's size is in pixels, but a picture has to fit a phone as well, so its width is a share of
+the page and its height a share of its width. The width catches on a quarter, a third, a half and so on.
+A height of its own is one more *Shape*, so choosing another shape in the panel takes it off again.
+
+A picture can have a frame, 1 to 40px thick, in the theme's colour, black, white or any other. It's
+drawn inside the picture's size, so a thick one doesn't push it off a phone. Its colour and thickness
+only show in the panel once there is one: a field's `when` says which choice it waits for.
+
 ### The corners bug this turned up
 
 Picking Square or Pill did nothing *in the editor* — and worked perfectly in the exported

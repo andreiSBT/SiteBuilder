@@ -125,6 +125,10 @@ export const KNOWS: { ask: RegExp; say: string; open?: Window }[] = [
 /** Matched only against questions that nothing above answered. */
 KNOWS.unshift(
   {
+    ask: /\b(?:(?:resize|size of|bigger|smaller|crop|taller|shorter|wider) (?:\w+ ){0,3}(?:pictures?|images?|photos?)|(?:pictures?|images?|photos?) (?:\w+ ){0,3}(?:size|bigger|smaller|taller|shorter|wider))\b/i,
+    say: "Click the picture, then drag one of its bottom corners to make it bigger or smaller, or its bottom edge to make it taller or shorter. The Block tab has a frame for it too.",
+  },
+  {
     ask: /\b(myself|always have to|without you|by hand|on my own)\b/i,
     say: "You can do all of it yourself. Click any words to change them, click a block for its choices, and use the Theme tab for colours and fonts.",
   },

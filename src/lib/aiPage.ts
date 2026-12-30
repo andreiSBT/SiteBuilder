@@ -67,7 +67,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** Set by dragging on the page, so they mean nothing to somebody who can't see it. */
 const BY_HAND = new Set(["", "button"].flatMap((prefix) => BOX_KEYS.map((key) => boxKey(prefix, key))));
 
-type LookField = Extract<Field, { type: "select" | "number" | "pagelink" }> | { key: string; label: string; type: "text" };
+type LookField = Extract<Field, { type: "select" | "number" | "pagelink" }> | { key: string; label: string; type: "text" | "color" };
 
 /**
  * The choices Claude gets for a block, read off the same list the side panel is
@@ -76,7 +76,7 @@ type LookField = Extract<Field, { type: "select" | "number" | "pagelink" }> | { 
 const lookFields = (type: BlockType): LookField[] =>
   BLOCKS[type].fields.filter(
     (f): f is LookField =>
-      ((f.type === "select" || f.type === "number" || f.type === "pagelink") && !BY_HAND.has(f.key)) ||
+      ((f.type === "select" || f.type === "number" || f.type === "pagelink" || f.type === "color") && !BY_HAND.has(f.key)) ||
       // The form is the one block with small words of its own, and they'd
       // otherwise stay in English on a page that isn't.
       (type === "form" && f.type === "text" && f.key !== "buttonText")
@@ -93,6 +93,8 @@ function cleanLook(type: BlockType, look: Record<string, unknown> | undefined): 
     } else if (field.type === "number") {
       const n = Number(value);
       if (Number.isFinite(n)) clean[field.key] = Math.min(field.max ?? n, Math.max(field.min ?? n, n));
+    } else if (field.type === "color") {
+      if (HEX.test(String(value))) clean[field.key] = String(value);
     } else if (field.type === "text") {
       if (typeof value === "string") clean[field.key] = richToText(value).slice(0, 300);
     } else if (typeof value === "string" && /^(?:#[\w-]*|https?:\/\/\S+|mailto:\S+|tel:[\d+ ()-]+)$/i.test(value.trim())) {
@@ -305,6 +307,8 @@ export function catalogue(looks: (type: BlockType) => boolean): string {
             ? `${f.key} ${f.options.map((o) => o.value).join("|")}`
             : f.type === "number"
               ? f.key === "size" ? `size ${USUAL[type] ?? 17} is usual, in px` : `${f.key} ${f.min}-${f.max}`
+              : f.type === "color"
+                ? `${f.key} #rrggbb`
               : f.type === "text"
                 ? `${f.key} (words)`
                 : `${f.key} (#page-slug, web address, mailto: or tel:)`

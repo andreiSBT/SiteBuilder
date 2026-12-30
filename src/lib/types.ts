@@ -100,7 +100,10 @@ export type Site = {
   newTabs?: boolean;
 };
 
-export type Field =
+/** `when` hides a field until another one makes it mean something. */
+export type Field = FieldKind & { when?: { key: string; is: string } };
+
+type FieldKind =
   | { key: string; label: string; type: "text" | "textarea" | "color" | "link" }
   // A picture: uploaded, or an address typed by hand.
   | { key: string; label: string; type: "image" }
@@ -109,7 +112,7 @@ export type Field =
   // A link to one of this site's pages, or a URL typed by hand.
   | { key: string; label: string; type: "pagelink" }
   | { key: string; label: string; type: "select"; options: { value: string; label: string }[] }
-  | { key: string; label: string; type: "number"; min?: number; max?: number; step?: number }
+  | { key: string; label: string; type: "number"; min?: number; max?: number; step?: number; /** Shown when it was never set. */ usual?: number }
   | {
       key: string;
       label: string;
