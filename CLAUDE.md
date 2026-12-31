@@ -62,6 +62,7 @@ src/lib/dropPictures.ts     ditto — dropping a picture file on the page
 src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
 src/lib/pictureHandles.ts   ditto — dragging a picture bigger or smaller
 src/lib/aiNotes.ts    what Claude is told about a page, and carrying out its answer
+src/lib/translating.ts what a translation left out, so it can be asked for
 src/lib/pages.ts       renaming and deleting a page, for the editor and Blocky alike
 src/lib/pastedPicture.ts    finding the picture in what was pasted
 src/lib/kept.ts       older versions and deleted sites, in IndexedDB

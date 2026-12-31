@@ -71,11 +71,34 @@ export type Shown = Map<string, Set<number>>;
 
 const EVERY_PAGE = /\b(?:(?:every|each|all|other|both)(?: of)?(?: the| my)? (?:\w+ )?pages?|(?:whole|entire|all of the|all the) (?:site|website)|everywhere)\b/i;
 
+const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+const nameOfLanguage = (value: string) => (languageNames.of(value) ?? value).toLowerCase();
+const LANGUAGE = LANGUAGES.map(({ value }) => nameOfLanguage(value).replace(/[^a-z ]/g, "")).join("|");
+const WHOLE = String.raw`(?:everything|(?:it|them) all|all of (?:it|them)|(?:the|my|this|our)(?: whole| entire)? (?:site|website)(?! (?:name|title)))`;
+/** "The site in French", and not "a French menu on the site". */
+const SITE_IN = new RegExp(String.raw`\b${WHOLE}\s+(?:(?:to|be|in|into)\s+){0,2}(?:${LANGUAGE})\s*(?:$|[.,!?;]|please|pls|language|and|now)`, "i");
+const ALL_OF_SITE = new RegExp(String.raw`\b${WHOLE}`, "i");
+const SOME_OF_IT = /\b(?:except|but not|apart from|besides|without|only|just|leave|keep|don'?t)\b/i;
+
+/** The pages a message wants translating from top to bottom. None, if it's only about part of one. */
+export function translating(said: string, open: string, sheets: Sheet[]): string[] {
+  if (SOME_OF_IT.test(said)) return [];
+  const translate = /\btranslat/i.test(said);
+  if (SITE_IN.test(said) || (translate && (EVERY_PAGE.test(said) || ALL_OF_SITE.test(said)))) return sheets.map(({ slug }) => slug);
+  if (translate && /\b(?:this|the whole) page\b/i.test(said)) return [open];
+  return [];
+}
+
 export function shownFor(open: string, sheets: Sheet[], theme: AiPage, said: string, pointed: number[]): Shown {
   const shown: Shown = new Map();
   const plain = said.toLowerCase();
+  const whole = translating(said, open, sheets);
   for (const { name, slug, blocks } of sheets) {
     const page = { ...theme, blocks };
+    if (whole.includes(slug)) {
+      shown.set(slug, new Set(blocks.map((_, i) => i)));
+      continue;
+    }
     const meant = EVERY_PAGE.test(said) || plain.includes(`${name.toLowerCase()} page`) || plain.includes(`#${slug}`);
     if (slug === open) shown.set(slug, relevant(page, said, pointed));
     else if (meant) shown.set(slug, relevant(page, said, []));
@@ -221,12 +244,12 @@ export function changesFrom(answer: string): Changes | null {
  * The site's language goes with its words, and now and then Claude
  * translates every page and forgets to say so.
  */
-export function withLanguage(changes: Changes, said: string, pages: number): Changes {
-  if (!/\btranslat/i.test(said) || changes.settings?.lang || !changes.set) return changes;
-  if (pages > 1 && !EVERY_PAGE.test(said) && !/\beverything\b/i.test(said)) return changes;
-  const names = new Intl.DisplayNames(["en"], { type: "language" });
+export function withLanguage(changes: Changes, said: string, open: string, sheets: Sheet[]): Changes {
+  if (changes.settings?.lang || !changes.set) return changes;
+  const all = translating(said, open, sheets).length === sheets.length;
+  if (!all && !(sheets.length === 1 && /\btranslat/i.test(said))) return changes;
   const words = said.toLowerCase().split(/[^a-z]+/);
-  const lang = LANGUAGES.findLast(({ value }) => words.includes((names.of(value) ?? "").toLowerCase()))?.value;
+  const lang = LANGUAGES.findLast(({ value }) => words.includes(nameOfLanguage(value)))?.value;
   return lang ? { ...changes, settings: { ...changes.settings, lang } } : changes;
 }
 
@@ -236,7 +259,7 @@ const EVERYWHERE = "*";
 const slugIn = (value: unknown) => String(value).trim().toLowerCase().replace(/^#/, "");
 
 /** Which page and which block, counting from 1. A page by itself is block 0. */
-function refTo(ref: unknown, open: string): { slug: string; n: number } | null {
+export function refTo(ref: unknown, open: string): { slug: string; n: number } | null {
   // A page can be called "2026", so a number is only a page when a block follows it.
   const found = slugIn(ref).match(/^(?:([a-z0-9-]+)\/(\d+)|(\d+)|([a-z0-9-]+))$/);
   if (!found) return null;
@@ -281,7 +304,7 @@ export function showMore(changes: Changes, open: string, sheets: Sheet[], shown:
  * little, so it's only for an answer that puts words on some pages and not others.
  */
 export function pagesMissed(changes: Changes, said: string, open: string, sheets: Sheet[]): string {
-  if (!EVERY_PAGE.test(said) || !(changes.add?.length || Object.keys(changes.set ?? {}).length)) return "";
+  if (!EVERY_PAGE.test(said) || translating(said, open, sheets).length || !(changes.add?.length || Object.keys(changes.set ?? {}).length)) return "";
   if (changes.add?.some(({ page }) => page === EVERYWHERE)) return "";
   const done = new Set([
     ...(changes.add ?? []).map(({ page }) => (page === undefined ? open : slugIn(page))),

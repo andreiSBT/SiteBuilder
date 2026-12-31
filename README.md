@@ -128,6 +128,12 @@ Asked for something on every page, it would write the block for the open one, st
 them all. So it can write a block once, with `"page":"*"`, and `applyChanges()` puts one on each. If an
 answer still leaves pages out, `pagesMissed()` tells it which and it's asked once more.
 
+Translating was the worst of it: the open page in French, the rest in English, and "everything is in
+French now". What's missing from a translation can be counted, so `translating.ts` counts it, block by
+block, down to the small words on the form, and asks for only those. Words that ought to stay as they
+are, like a name, come back untouched. `translating()` in `aiNotes.ts` decides whether a message means the
+whole site, and it's strict, because "add a French menu to the site" doesn't.
+
 "Claude couldn't do that one" turned out, some of the time, to be Canva. `tools: []` takes away the
 tools that come with the Agent SDK, but not the connectors on the login it's using, and on a machine
 signed in to claude.ai those joined in whenever they loaded fast enough: fifty thousand tokens more, and

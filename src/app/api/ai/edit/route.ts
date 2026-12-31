@@ -1,6 +1,7 @@
 import { jsonError } from "@/lib/publishShared";
 import { AiPageSchema } from "@/lib/aiPage";
 import { changesFrom, pagesMissed, promptFor, showMore, shownFor, siteNotes, withLanguage, type Sheet } from "@/lib/aiNotes";
+import { untranslated, withRest } from "@/lib/translating";
 import { AVAILABLE, ClaudeError, withClaude } from "@/lib/askClaude";
 
 /**
@@ -92,6 +93,8 @@ export async function POST(request: Request) {
     const missed = pagesMissed(changes, instruction, open, sheets);
     // Some of the pages is still better than an apology.
     if (missed) changes = await put(missed).catch(() => changes);
-    return Response.json({ changes: withLanguage(changes, instruction, sheets.length) });
+    const left = untranslated(changes, instruction, open, sheets);
+    if (left) changes = withRest(changes, await ask(system, left).catch(() => ""), open);
+    return Response.json({ changes: withLanguage(changes, instruction, open, sheets) });
   });
 }
