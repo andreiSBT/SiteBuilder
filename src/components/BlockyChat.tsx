@@ -8,7 +8,9 @@ import { anyNumber } from "@/lib/blockyWrites";
 import { WINDOWS, type Window } from "@/lib/blockyKnows";
 import { blockDef } from "@/lib/blocks";
 import { checkNewLinks, newLinks } from "@/lib/checkLink";
+import { fetchPicture, searchPictures, withPicture, type Found, type PictureSearch } from "@/lib/findPictures";
 import { mergeChange } from "@/lib/merge";
+import { keepPicture } from "@/lib/pastedPicture";
 import type { Block, Site } from "@/lib/types";
 import BlockyFace from "./BlockyFace";
 import { useClaude } from "./useClaude";
@@ -25,7 +27,12 @@ type Turn = {
   options?: string[];
   /** A window it can't open by itself, to press a button for. */
   open?: Window;
+  /** Pictures from the web to choose from, and how far through them we are. */
+  pictures?: { search: PictureSearch; found: Found[]; from: number; chosen?: string };
 };
+
+/** How many pictures are shown at a time. */
+const A_HANDFUL = 6;
 
 /** The settings Claude can change, as they are now, and whether it's online. */
 function aboutSite(site: Site, published: boolean): string {
@@ -53,6 +60,7 @@ function ideasFor(blocks: Block[], claude: boolean, pages: number): string[] {
     !has("form") && "Add a contact form",
     !has("faq") && "Add questions people ask",
     has("hero") && "Write a better headline",
+    has("image") && "Find a picture of mountains",
     claude && "Make the whole page look nicer",
     claude && pages === 1 && "Add a page about us",
     !has("prices") && "Add opening hours",
@@ -157,6 +165,37 @@ export default function BlockyChat({
     setTurns((t) => t.map((other) => (other.id === turn.id ? { ...other, undo, anyway: undefined } : other)));
   };
 
+  /** Look for pictures, and show some. Nothing changes until one is chosen. */
+  const look = async (search: PictureSearch, say?: string, undo?: Turn["undo"]) => {
+    try {
+      const found = await searchPictures(search.query);
+      if (!found.length) return reply([undo && say, `I couldn't find a free picture of “${search.query}”. Try fewer words, or plainer ones.`].filter(Boolean).join(" "), undo);
+      add({ who: "blocky", text: say || "Here's what I found. Click the one you like.", undo, pictures: { search, found, from: 0 } });
+    } catch (e) {
+      reply([undo && say, e instanceof Error ? e.message : "Couldn't search just now."].filter(Boolean).join(" "), undo);
+    }
+  };
+
+  const choose = async (turn: Turn, picture: Found) => {
+    if (busy || !turn.pictures) return;
+    setBusy(true);
+    const { search } = turn.pictures;
+    try {
+      const src = await keepPicture(await fetchPicture(picture));
+      const { site: after, id } = withPicture(site, pageId, search, src);
+      const undo = change(site, after);
+      last.current.id = id;
+      onShow(id, true);
+      // Another one chosen from the same handful takes this one's place.
+      setTurns((t) => t.map((other) => (other.id === turn.id ? { ...other, pictures: { ...turn.pictures!, search: { ...search, block: id, where: undefined }, chosen: picture.large } } : other)));
+      reply("It's on the page. Not quite right? Click another.", undo);
+    } catch (e) {
+      reply(e instanceof Error ? e.message : "That picture didn't go on. Try another.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const send = async (text: string) => {
     const said = text.trim();
     if (!said || busy) return;
@@ -170,6 +209,14 @@ export default function BlockyChat({
       const latest = turns.findLast((turn) => turn.undo && !turn.undone);
       if (latest) takeBack(latest);
       reply(latest ? "Put back, apart from anything you've changed yourself." : "I haven't changed anything yet. Ctrl+Z, or ⌘Z on a Mac, takes back your own changes.");
+      return;
+    }
+    if (own.find) {
+      // Whatever else was asked for in the same breath.
+      const undo = own.site ? change(site, own.site) : undefined;
+      setBusy(true);
+      await look(own.find, own.say && `${own.say} And here are some pictures. Click the one you like.`, undo);
+      setBusy(false);
       return;
     }
     // All of it goes to Claude if any of it does, or the two would each do half
@@ -222,7 +269,12 @@ export default function BlockyChat({
         last.current.id = first.id;
       }
       // It says "made it bold" before anything has checked that it could be.
-      const { say, button, read, ...tried } = data.changes;
+      const { say, button, read, find, ...tried } = data.changes;
+      if (find) {
+        // Its numbers are the blocks as they were when it was asked.
+        const block = blocks[find.block - 1]?.id;
+        return await look({ query: find.for, block }, [say?.trim(), note].filter(Boolean).join(" "), undo);
+      }
       // It says it's linked, too, and that would be wrong.
       if (note) return reply(changed ? `${say?.trim() || "Done."} But one thing: ${note}` : note, undo, undefined, anyway, button);
       if (read && !changed && !say) return reply("I couldn't find that part. Can you say which page or block you mean?");
@@ -277,6 +329,46 @@ export default function BlockyChat({
                     <p className="whitespace-pre-wrap break-words rounded-2xl rounded-bl-md bg-slate-100 px-3 py-2 text-xs leading-relaxed text-slate-800">
                       {turn.text}
                     </p>
+                    {turn.pictures && (
+                      <div className="mt-1.5">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {turn.pictures.found.slice(turn.pictures.from, turn.pictures.from + A_HANDFUL).map((picture) => (
+                            <button
+                              key={picture.large}
+                              onClick={() => choose(turn, picture)}
+                              disabled={busy}
+                              aria-label={`Use this picture: ${picture.title}`}
+                              className={`aspect-[4/3] overflow-hidden rounded-lg border-2 bg-slate-100 transition hover:border-indigo-500 disabled:opacity-60 ${
+                                turn.pictures!.chosen === picture.large ? "border-indigo-600" : "border-transparent"
+                              }`}
+                            >
+                              {/* Straight from where it was found: only the one that's chosen is kept. */}
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={picture.small} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                            </button>
+                          ))}
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2 px-1">
+                          <span className="whitespace-nowrap text-[10px] text-slate-500">Free to use</span>
+                          {turn.pictures.found.length > A_HANDFUL && (
+                            <button
+                              onClick={() =>
+                                setTurns((t) =>
+                                  t.map((other) => {
+                                    if (other.id !== turn.id || !other.pictures) return other;
+                                    const next = other.pictures.from + A_HANDFUL;
+                                    return { ...other, pictures: { ...other.pictures, from: next < other.pictures.found.length ? next : 0 } };
+                                  })
+                                )
+                              }
+                              className="whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-50"
+                            >
+                              Show others
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                     {turn === latest && turn.options && (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {turn.options.map((option) => (

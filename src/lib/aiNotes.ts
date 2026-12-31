@@ -150,7 +150,7 @@ Answer with only JSON, only what changes, leaving out any part you don't need:
 - button: you can't open windows, publish, save or see visitors yourself. Say where it is and give them a button to it: ${Object.keys(WINDOWS).join("|")}
 - Change only what was asked for. Vague? Make the smallest change that would please. "Nicer"? Do it properly: theme and looks together
 - Several things asked? Do every one, in this answer: there is no later. Something for every page? One "add" with "page":"*", or a "set" for each, the open one and the others. Never say you did something that isn't in the JSON. "this" or "it" is the selected block, or what you last talked about
-- say: under 25 words. What you changed, or the answer if it was a question, with nothing else in the JSON but a button. Can't be done with these blocks? Say so and offer the nearest thing. Not sure how the app works? Say you're not sure
+${PICTURES.test(said) ? `- find: {"for":"sunny kitchen","block":3} searches the web for free pictures and shows them some to choose from. for: 1-3 plain English words. block: the image, split or gallery it's for; leave it out for a new one. One search an answer. You can't see or choose the picture, so say to pick one\n` : ""}- say: under 25 words. What you changed, or the answer if it was a question, with nothing else in the JSON but a button. Can't be done with these blocks? Say so and offer the nearest thing. Not sure how the app works? Say you're not sure
 
 For example, on a page with 1 hero, 2 features, 3 form, 4 footer:
 "put the contact form on its own page" → {"pages":{"new":[{"name":"Contact","blocks":[{"type":"heading","text":"Come and say hello"}]}]},"move":{"3":"contact/1"},"set":{"1":{"look":{"buttonLink":"#contact"}}},"say":"The form has its own Contact page now, and the top button goes there."}
@@ -163,6 +163,9 @@ ${MAP}${facts.length ? `\n\nTrue about the app:\n${facts.map((k) => `- ${k.say}`
 
 /** Requests that could be about what is behind a block. */
 const BEHIND = /\b(background|behind|colou?r\w*|band|section|stripe|edge|contrast|dark\w*|light\w*)\b/i;
+
+/** Requests that could need a picture found. */
+const PICTURES = /\b(pictures?|photos?|images?|pics?|photographs?|poz[aăe]\w*|imagin\w+|fotos?|web|internet)\b/i;
 
 /** Requests about how something looks, rather than what it says. */
 const LOOKS = /\b(big|bigger|large|larger|small|smaller|tall|wide|wider|narrow|cent\w+|left|right|middle|align\w*|round\w*|square|shape|style|layout|look\w*|nicer|better|pretty|modern|bold|fancy|boring|plain|cool|design|column\w*|row|outline|shadow|full|fill|screen|size|space|gap|crowded|professional|elegant|fun)\b/i;
@@ -191,12 +194,13 @@ const ChangesSchema = z.object({
   settings: Words.optional().catch(undefined),
   button: z.enum(Object.keys(WINDOWS) as [Window, ...Window[]]).optional().catch(undefined),
   say: z.string().optional().catch(undefined),
+  find: z.object({ for: z.string().min(1).max(100), block: z.number().optional().catch(undefined) }).optional().catch(undefined),
   read: Refs.optional().catch(undefined),
 });
 export type Changes = z.infer<typeof ChangesSchema>;
 
 /** Parts of an answer that sometimes turn up inside `set`, for want of a bracket. */
-const PARTS = ["add", "drop", "move", "theme", "title", "pages", "settings", "button", "say"];
+const PARTS = ["add", "drop", "move", "theme", "title", "pages", "settings", "button", "say", "find"];
 
 export function changesFrom(answer: string): Changes | null {
   const given = jsonIn(answer);

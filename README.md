@@ -614,6 +614,21 @@ The address points at wherever the builder was running. A picture added on
 `localhost` **won't show for anyone else**, so add pictures on the deployed one.
 `vercel blob del images/…` removes one; copies can stay cached for a week.
 
+### A picture from the web
+
+“Find a picture of a sunny kitchen” makes Blocky search and show six at a time in the chat. Clicking one
+puts it in the picture you'd selected, or in a new one, and clicking another swaps it. He doesn't
+choose by himself: the first result for “wedding flowers” was an empty marquee.
+
+`src/lib/findPictures.ts` asks Wikimedia Commons, then Openverse if that has nothing or is busy. Both
+only for pictures that have been given away (CC0, or out of copyright), so nobody owes a credit. That
+isn't permission from whoever is *in* the picture. Commons is asked to leave out nudity, which goes by
+captions, so it's most of the way and not all of it.
+
+The browser does the asking. From a server, Commons said it was too busy every time, and Openverse
+allows ten searches a day from one address. So the words of the search go to them, and nothing else.
+The chosen picture is kept with your own, and counts towards the day's.
+
 ### Your logo
 
 At the top of the **Theme** tab. It takes the place of the site's name in the bar at the top,

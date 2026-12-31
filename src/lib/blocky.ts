@@ -2,6 +2,7 @@ import { BLOCKS, esc, FONT_OPTIONS } from "./blocks";
 import { hear, plainly, type Act } from "./blockyHears";
 import { ABOUT_ME, CANNOT, KNOWS, type Window } from "./blockyKnows";
 import { briefOf, readBrief, writeBlock, writeProps, writeSite, writeTopic, type Brief } from "./blockyWrites";
+import { pictureAsked, type PictureSearch } from "./findPictures";
 import { richToText, sanitizeRich } from "./sanitize";
 import { renamePage, withoutPage } from "./pages";
 import { aboveFooter, keepFootersLast, newId, newPage } from "./site";
@@ -45,9 +46,11 @@ export type Answer = {
   missed: string[];
   /** Things they might have meant, to choose from. */
   options?: string[];
+  /** Pictures to look for on the web, and show them to choose from. */
+  find?: PictureSearch;
 };
 
-type Step = Pick<Answer, "say" | "site" | "show" | "undo" | "page" | "open">;
+type Step = Pick<Answer, "say" | "site" | "show" | "undo" | "page" | "open" | "find">;
 
 const COLOURS: Record<string, string> = {
   red: "#dc2626", crimson: "#be123c", burgundy: "#881337", maroon: "#7f1d1d", coral: "#e8604c",
@@ -227,6 +230,15 @@ function step(asked: Asked, text: string, brief: Brief): Step | null {
       ? "Click the block you mean on the page first, then ask me again."
       : `I can't see ${/^(?:the|my|that|this|our) /i.test(ref) ? ref.replace(/^\w+/, "a") : `a ${ref}`} on this page.`,
   });
+  const holdsPicture = picked && ["image", "split", "gallery"].includes(picked.type);
+  const wanted = pictureAsked(text, !!holdsPicture);
+  if (wanted) {
+    if (wanted.yours) return { say: "I can't find that one on the web, because it's yours. Drop it onto the page, or copy it and press ⌘V or Ctrl+V." };
+    if (!wanted.query) return { say: "A picture of what? Say “find a picture of a sunny kitchen”, and I'll show you some." };
+    // "The picture" is the one that's there. Otherwise only one that's been clicked gives way.
+    const named = /^(?:change|swap|replace|switch) /i.test(text) ? (holdsPicture ? picked : blocks.find((b) => b.type === "image")) : picked;
+    return { say: "", find: { ...wanted, block: wanted.where ? undefined : named?.id } };
+  }
   const onPicture = text.match(RULES.onPicture);
   if (onPicture) {
     // One that has words beside it already gets those put on it.
@@ -741,6 +753,7 @@ export function askBlocky(asked: Asked): Answer {
   const all = (todo: Act[]) => {
     let site = asked.site;
     let show: string | undefined;
+    let find: PictureSearch | undefined;
     const said: string[] = [];
     const missed: Act[] = [];
     let already = false;
@@ -750,10 +763,11 @@ export function askBlocky(asked: Asked): Answer {
       const same = did.site && JSON.stringify(did.site) === JSON.stringify(site);
       site = did.site && !same ? did.site : site;
       show = did.show ?? show;
+      find = did.find ?? find;
       if (!same) said.push(did.say);
       else already = true;
     });
-    return { say: said.join(" ") || (already ? ALREADY : ""), site: site === asked.site ? undefined : site, show, missed };
+    return { say: said.filter(Boolean).join(" ") || (already ? ALREADY : ""), site: site === asked.site ? undefined : site, show, find, missed };
   };
 
   const parts = pieces(text);

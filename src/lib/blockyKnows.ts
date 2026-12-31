@@ -93,7 +93,7 @@ export const KNOWS: { ask: RegExp; say: string; open?: Window }[] = [
   },
   {
     ask: /\b(pictures?|images?|photos?|upload)\b/i,
-    say: "Copy a picture anywhere on the web and press ⌘V or Ctrl+V on the page. You can also drop a picture file onto it, or add an Image block and choose one in the Block tab.",
+    say: "Say “find a picture of a sunny kitchen” and I'll show you some from the web that are free to use. For one of your own, copy it and press ⌘V or Ctrl+V on the page, or drop the file onto it.",
   },
   {
     ask: /\b(move|reorder|drag|order)\b/i,
@@ -120,6 +120,10 @@ export const KNOWS: { ask: RegExp; say: string; open?: Window }[] = [
 
 /** Matched only against questions that nothing above answered. */
 KNOWS.unshift(
+  {
+    ask: /\b(?:(?:find|search|look for|get|download) (?:\w+ ){0,4}(?:pictures?|images?|photos?)|(?:pictures?|images?|photos?) (?:\w+ ){0,2}(?:from|on|off) the (?:web|internet))\b/i,
+    say: "Say “find a picture of a sunny kitchen” and I'll show you some from the web that are free to use. Click one and it goes on the page.",
+  },
   {
     ask: /\b((?:words|text|writing|title|name) (?:\w+ ){0,3}(?:on top of|over|on) (?:\w+ ){0,2}(?:picture|photo|it)|(?:picture|photo) (?:\w+ ){0,3}(?:behind|as the background)|background (?:picture|photo|image))\b/i,
     say: "Click the picture, and in the Block tab set “Words on the picture” to where you want them. Then type right on it. To put a picture behind any other block, use “Behind this block” near the end of the Block tab.",
