@@ -50,6 +50,7 @@ type Props = {
 function isWanted({ when }: Field, values: Props["values"]): boolean {
   if (!when) return true;
   const chosen = String(values[when.key] ?? "none");
+  if ("not" in when) return chosen !== when.not;
   return when.is === "any" ? chosen !== "none" : chosen === when.is;
 }
 

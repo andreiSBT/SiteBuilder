@@ -370,7 +370,9 @@ they'd be stretched to full width, and a button would silently become a banner.
 **Pictures** — a shape (as it comes, 16:9, 4:3, square, 3:4, 21:9), a width as a percentage
 of the page, and which side a narrow one sits on. Anything but "as it comes" crops with
 `object-fit: cover`, because a browser told only an aspect ratio squashes the picture
-instead of trimming it.
+instead of trimming it. **Words on the picture** puts a heading and some text at its top, middle or
+bottom, typed straight onto it. The picture is darkened so they can be read, but only once there are
+some. On a phone it grows to hold them, so a long sentence never runs off a small picture.
 
 **Feature grids** — one to four cards per row (two on a tablet, one on a phone, whatever
 it's told), the gap between them, text alignment, and four card styles: filled, outlined,
@@ -381,7 +383,7 @@ have a caption, under it or on it. With captions on them, a phone shows one pict
 half a phone is too narrow to read a sentence in.
 
 **Picture and words** — one beside the other, on whichever side, and one above the other on a phone,
-always the picture first. To the edge of the screen, the picture takes everything outside the column
+always the picture first. Or the picture goes behind the words. To the edge of the screen, the picture takes everything outside the column
 and the words stay lined up with the rest of the page.
 
 **Price lists** — a name, a line about it, and a price. The price is just words, so the same

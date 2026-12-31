@@ -122,11 +122,11 @@ export const KNOWS: { ask: RegExp; say: string; open?: Window }[] = [
 KNOWS.unshift(
   {
     ask: /\b((?:words|text|writing|title|name) (?:\w+ ){0,3}(?:on top of|over|on) (?:\w+ ){0,2}(?:picture|photo|it)|(?:picture|photo) (?:\w+ ){0,3}(?:behind|as the background)|background (?:picture|photo|image))\b/i,
-    say: "Click the block with the words, and near the end of the Block tab set “Behind this block” to a picture. The block under it can share it: choose “Same as the block above”.",
+    say: "Click the picture, and in the Block tab set “Words on the picture” to where you want them. Then type right on it. To put a picture behind any other block, use “Behind this block” near the end of the Block tab.",
   },
   {
     ask: /\b((?:picture|photo|image) (?:\w+ ){0,3}(?:on one side|beside|next to)|side by side)\b/i,
-    say: "Add the “Picture and words” block. It puts them side by side, and one above the other on a phone. The Block tab says which side the picture is on.",
+    say: "Add the “Picture and words” block. It puts them side by side, and one above the other on a phone. The Block tab says which side the picture is on, or puts it behind the words.",
   },
   {
     ask: /\b((?:section|block|part|stripe|band) (?:\w+ ){0,3}(?:background|colou?r)|background (?:\w+ ){0,3}(?:section|block|part))\b/i,

@@ -1,4 +1,4 @@
-import { BLOCKS, FONT_OPTIONS } from "./blocks";
+import { BLOCKS, esc, FONT_OPTIONS } from "./blocks";
 import { hear, plainly, type Act } from "./blockyHears";
 import { ABOUT_ME, CANNOT, KNOWS, type Window } from "./blockyKnows";
 import { briefOf, readBrief, writeBlock, writeProps, writeSite, writeTopic, type Brief } from "./blockyWrites";
@@ -101,6 +101,7 @@ const REF = `(?:#[\\w-]+|it|this|that|(?:the |this |that |my )?selected(?: block
 const whole = (pattern: string) => new RegExp(`^(?:${pattern})$`, "i");
 
 const RULES = {
+  onPicture: whole(`(?:put|add|write|place|show)(?: me)? (?:(?:some |the |my |a )?(?:words|text|writing|title|heading)|[\"“'](.+)[\"”']) (?:on|over|on top of|onto|in) ((?:the |my |this |that |a )?(?:first |second |last )?(?:image|picture|photo))(?: (?:at|in) the (top|middle|bottom))?`),
   hello: whole("hi|hello|hey|yo|hiya|good (?:morning|afternoon|evening)"),
   thanks: whole("thanks?(?: you)?(?: so much| a lot)?|cheers|great|nice|perfect|cool|love it|yay|awesome"),
   who: /^(?:who|what) are you|^what can you do|^help\b|^what do you do/i,
@@ -226,6 +227,20 @@ function step(asked: Asked, text: string, brief: Brief): Step | null {
       ? "Click the block you mean on the page first, then ask me again."
       : `I can't see ${/^(?:the|my|that|this|our) /i.test(ref) ? ref.replace(/^\w+/, "a") : `a ${ref}`} on this page.`,
   });
+  const onPicture = text.match(RULES.onPicture);
+  if (onPicture) {
+    // One that has words beside it already gets those put on it.
+    const block = picked?.type === "split" ? picked : find(onPicture[2].replace(/^a /i, "the ")) ?? blocks.find((b) => b.type === "split");
+    if (!block) return missing(onPicture[2]);
+    const heading = onPicture[1] ? { heading: esc(onPicture[1]) } : {};
+    if (block.type === "split") return { say: "The words are on the picture now.", site: withProps(block.id, { side: "over", ...heading }), show: block.id };
+    const over = onPicture[3]?.toLowerCase() ?? (block.props.over && block.props.over !== "none" ? block.props.over : "middle");
+    return {
+      say: onPicture[1] || block.props.heading ? "It's on the picture now." : "Click the picture and type. The Block tab says where the words sit and how dark the picture goes.",
+      site: withProps(block.id, { over, ...heading }),
+      show: block.id,
+    };
+  }
   /** Where a block goes when nobody says: after what's selected, else before the way out. */
   const slot = (type: BlockType) => {
     if (type === "hero") return 0;

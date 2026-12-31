@@ -209,6 +209,8 @@ export function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
       plain("alt", item.alt);
       break;
     case "image":
+      rich("heading", item.heading);
+      rich("text", item.text);
       plain("alt", item.alt);
       plain("caption", item.caption);
       break;
@@ -354,8 +356,8 @@ const WORDS: Record<BlockType, string> = {
   hero: "opening. heading (3-8 words), subheading (one sentence), buttonText. One, first",
   heading: "section title. text",
   text: "text; blank line = new paragraph",
-  image: "a stand-in picture the person swaps. alt, caption",
-  split: "stand-in picture beside words. heading, text, buttonText (leave out for none), alt",
+  image: "a stand-in picture the person swaps. alt, caption; heading and text go on the picture, if look.over puts them there",
+  split: "stand-in picture beside words, or behind them with look.side over. heading, text, buttonText (leave out for none), alt",
   button: "text",
   features: "cards in a row, 2, 3, 4 or 6. title, cards [{icon: one emoji, title, body}]",
   gallery: "stand-in pictures. title",

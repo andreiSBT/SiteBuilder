@@ -384,13 +384,15 @@ function extraCss(site: Site): string {
   const blocks = site.pages.flatMap((page) => page.blocks);
   const some = (test: (block: Site["pages"][number]["blocks"][number]) => boolean) => blocks.some(test);
   const banded = some((b) => !!b.props.back && b.props.back !== "none");
+  const worded = some((b) => (b.type === "image" && !!b.props.over && b.props.over !== "none") || (b.type === "split" && b.props.side === "over"));
   const edged = some((b) => b.props.edge === "yes");
   return [
     banded || edged ? EDGE_CSS : "",
     edged ? WIDE_CSS : "",
     some((b) => b.type === "split") ? SPLIT_CSS : "",
     some((b) => b.type === "gallery") && /"caption":"[^"]/.test(JSON.stringify(blocks)) ? CAPTION_CSS : "",
-    banded ? BAND_CSS : "",
+    banded || worded ? BAND_CSS : "",
+    worded ? OVER_CSS : "",
   ].join("");
 }
 
@@ -412,6 +414,30 @@ const CAPTION_CSS = `
   .gallery--over:has(figcaption) { grid-template-columns: 1fr; }
   .gallery--over:has(figcaption) img { aspect-ratio: 4 / 3 !important; }
 }`;
+
+/*
+ * The picture and the words are in the same square of a grid, so whichever is taller
+ * decides: on a phone the picture grows to hold the words instead of cutting them off.
+ * Their size follows the picture's width and not the screen's, for one that's half a page.
+ */
+const OVER_CSS = `
+.over { position: relative; display: grid; container-type: inline-size; }
+.over > * { grid-area: 1 / 1; min-width: 0; }
+.over > img { height: 100%; object-fit: cover; }
+.over__none { min-height: 320px; background: #14181d; }
+.over__words { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: clamp(18px, 6cqi, 64px); text-align: center; background: rgb(8 12 16 / var(--shade)); text-shadow: 0 1px 14px rgb(0 0 0 / 0.35); }
+.over--top .over__words { justify-content: flex-start; }
+.over--bottom .over__words { justify-content: flex-end; }
+.over--left .over__words { align-items: flex-start; text-align: left; }
+.over--right .over__words { align-items: flex-end; text-align: right; }
+.over__words h2 { max-width: 100%; margin: 0; font-size: clamp(24px, 7cqi, 64px); line-height: 1.08; overflow-wrap: break-word; }
+.over__words .prose { max-width: min(100%, 60ch); font-size: clamp(15px, 2.4cqi, 20px); }
+.over__words h2 + .prose { margin-top: 12px; }
+.over__words .btn { margin-top: 22px; text-shadow: none; }
+.figure--rounded .over__words, .figure--rounded .over__none { border-radius: var(--radius); }
+.figure--edge .over__words { padding-inline: max(24px, calc(50cqi - var(--width) / 2 + 24px)); }
+.over--screen { min-height: clamp(380px, 46vw, 680px); }
+.over--screen > img { position: absolute; inset: 0; }`;
 
 const SPLIT_CSS = `
 .split { display: grid; align-items: center; gap: clamp(24px, 5vw, 64px); grid-template-columns: minmax(0, var(--pic)) minmax(0, var(--words)); }

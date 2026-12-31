@@ -102,7 +102,7 @@ export type Site = {
 };
 
 /** `when` hides a field until another one makes it mean something. */
-export type Field = FieldKind & { when?: { key: string; is: string } };
+export type Field = FieldKind & { when?: { key: string; is: string } | { key: string; not: string } };
 
 type FieldKind =
   | { key: string; label: string; type: "text" | "textarea" | "link" }

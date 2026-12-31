@@ -1,4 +1,4 @@
-import { BACK_FIELDS } from "./bands";
+import { BACK_FIELDS, ON_PHOTO, photoShade } from "./bands";
 import { richToHtml } from "./sanitize";
 import type { BlockDef, BlockProps, BlockType, Field, RenderOpts, Theme } from "./types";
 
@@ -181,13 +181,55 @@ const FRAME_WIDTH = 6;
 const FRAMES: Record<string, string> = { accent: "var(--accent)", black: "#000000", white: "#ffffff" };
 
 /** Drawn inside the picture's own size, so a thicker frame doesn't make it any wider. */
+function frameWidth(p: BlockProps): number {
+  if (choice(p.frame, ["none", "accent", "black", "white", "own"], "none") === "none") return 0;
+  const n = Number(p.frameWidth ?? NaN);
+  return Number.isFinite(n) ? Math.min(40, Math.max(1, n)) : FRAME_WIDTH;
+}
+
 function pictureFrame(p: BlockProps): string {
   const kind = choice(p.frame, ["none", "accent", "black", "white", "own"], "none");
   if (kind === "none") return "";
   const own = /^#[0-9a-f]{6}$/i.test(String(p.frameColor)) ? String(p.frameColor) : "#000000";
-  const n = Number(p.frameWidth ?? NaN);
-  const width = Number.isFinite(n) ? Math.min(40, Math.max(1, n)) : FRAME_WIDTH;
-  return `box-sizing:border-box;border:${width}px solid ${kind === "own" ? own : FRAMES[kind]}`;
+  return `box-sizing:border-box;border:${frameWidth(p)}px solid ${kind === "own" ? own : FRAMES[kind]}`;
+}
+
+/** How words sit on a picture. Shown only once there are some. */
+const ON_PICTURE_FIELDS = (when: Field["when"]): Field[] => [
+  {
+    key: "overAlign",
+    label: "Side the words are on",
+    type: "select",
+    options: [
+      // First, because the panel shows the first one for a picture without this.
+      { value: "center", label: "Center" },
+      { value: "left", label: "Left" },
+      { value: "right", label: "Right" },
+    ],
+    when,
+  },
+  { key: "overShade", label: "How dark the picture goes (%)", type: "number", min: 0, max: 90, step: 5, usual: 45, when },
+];
+
+/** A picture with a heading and some text on it. `inset` keeps the darkening off its frame. */
+function onPicture(
+  p: BlockProps,
+  theme: Theme,
+  o: RenderOpts | undefined,
+  { picture, place, extra = "", button = "", inset = 0 }: { picture: string; place: string; extra?: string; button?: string; inset?: number }
+): string {
+  const heading = p.heading || o?.edit ? `<h2${edit(o, "heading")} data-placeholder="Type on the picture…">${richToHtml(p.heading)}</h2>` : "";
+  const text = p.text || o?.edit ? `<div class="prose"${edit(o, "text")} data-placeholder="And some smaller words…">${richToHtml(p.text, { paragraphs: true })}</div>` : "";
+  // With nothing written on it there's no reason to darken it.
+  if (!heading && !text && !button) return picture;
+  const align = choice(p.overAlign, ["center", "left", "right"], "center");
+  return `<div class="over over--${place} over--${align}${extra}">
+          ${picture}
+          <div class="over__words band--set" style="${ON_PHOTO(theme)};--shade:${photoShade(p.overShade)}${inset ? `;margin:${inset}px;border-radius:max(0px, calc(var(--radius) - ${inset}px))` : ""}">
+            ${heading}
+            ${text}${button}
+          </div>
+        </div>`;
 }
 
 /** Write a dragged size back onto a picture. A height of its own is a shape of its own. */
@@ -461,6 +503,20 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
     fields: [
       { key: "src", label: "Picture", type: "image" },
       { key: "alt", label: "Description (for screen readers)", type: "text" },
+      {
+        key: "over",
+        label: "Words on the picture",
+        type: "select",
+        options: [
+          { value: "none", label: "None" },
+          { value: "top", label: "At the top" },
+          { value: "middle", label: "In the middle" },
+          { value: "bottom", label: "At the bottom" },
+        ],
+      },
+      { key: "heading", label: "Big words", type: "rich", when: { key: "over", is: "any" } },
+      { key: "text", label: "Smaller words", type: "rich", when: { key: "over", is: "any" } },
+      ...ON_PICTURE_FIELDS({ key: "over", is: "any" }),
       { key: "caption", label: "Caption", type: "text" },
       { key: "rounded", label: "Rounded corners", type: "select", options: [
         { value: "yes", label: "Yes" },
@@ -512,18 +568,21 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       frameColor: "#b7861b",
       frameWidth: FRAME_WIDTH,
     }),
-    toHtml: (p, _theme, o) => {
+    toHtml: (p, theme, o) => {
       const shape = choice(p.shape, ["original", "wide", "photo", "square", "tall", "banner", "own"], "original");
       // A cropped picture has to be told what to do with the overflow, or the
       // browser squashes it instead of trimming it.
       const ratio = shape === "own" ? `100/${pictureNumber(p.tall, "tall")}` : RATIOS[shape];
       const crop = shape === "original" ? "" : `aspect-ratio:${ratio};object-fit:cover;height:100%;`;
       const look = crop + pictureFrame(p);
+      const place = choice(p.over, ["none", "top", "middle", "bottom"], "none");
+      const plain = `<img src="${escUrl(p.src)}" alt="${esc(p.alt)}" loading="lazy"${look ? ` style="${look}"` : ""}>`;
+      const picture = place === "none" ? plain : onPicture(p, theme, o, { picture: plain, place, inset: frameWidth(p) });
       // Nothing to drag on one that's as wide as the screen, so it isn't marked for it.
       if (p.edge === "yes") {
         return `<section class="block block--edge">
       <figure class="figure figure--edge">
-        <img src="${escUrl(p.src)}" alt="${esc(p.alt)}" loading="lazy"${look ? ` style="${look}"` : ""}>
+        ${picture}
         ${p.caption ? `<figcaption${edit(o, "caption", "plain")}>${esc(p.caption)}</figcaption>` : ""}
       </figure>
     </section>`;
@@ -531,13 +590,13 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       const width = pictureNumber(p.width, "width");
       const align = choice(p.align, ["left", "center", "right"], "center");
       // Narrower than the page? Then it needs to be told which side to sit on.
-      const place =
+      const where =
         width >= 100
           ? ""
           : `;max-width:${width}%;margin-inline:${align === "left" ? "0 auto" : align === "right" ? "auto 0" : "auto"}`;
       return `<section class="block">
-      <figure class="figure${p.rounded === "yes" ? " figure--rounded" : ""}" style="text-align:${esc(align)}${place}"${o?.edit ? ` data-size="${align}"` : ""}>
-        <img src="${escUrl(p.src)}" alt="${esc(p.alt)}" loading="lazy"${look ? ` style="${look}"` : ""}>
+      <figure class="figure${p.rounded === "yes" ? " figure--rounded" : ""}" style="text-align:${esc(align)}${where}"${o?.edit ? ` data-size="${align}"` : ""}>
+        ${picture}
         ${p.caption ? `<figcaption${edit(o, "caption", "plain")}>${esc(p.caption)}</figcaption>` : ""}
       </figure>
     </section>`;
@@ -548,7 +607,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
     type: "split",
     name: "Picture and words",
     icon: "◧",
-    description: "A picture on one side, words on the other",
+    description: "A picture beside words, or behind them",
     fields: [
       { key: "src", label: "Picture", type: "image" },
       { key: "alt", label: "Description (for screen readers)", type: "text" },
@@ -558,14 +617,16 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       { key: "buttonLink", label: "Button goes to", type: "pagelink" },
       {
         key: "side",
-        label: "Picture on the",
+        label: "Where the picture goes",
         type: "select",
         options: [
-          { value: "left", label: "Left" },
-          { value: "right", label: "Right" },
+          { value: "left", label: "On the left" },
+          { value: "right", label: "On the right" },
+          { value: "over", label: "Behind the words" },
         ],
       },
-      { key: "share", label: "How much the picture takes (%)", type: "number", min: 30, max: 70, step: 5 },
+      ...ON_PICTURE_FIELDS({ key: "side", is: "over" }),
+      { key: "share", label: "How much the picture takes (%)", type: "number", min: 30, max: 70, step: 5, when: { key: "side", not: "over" } },
       EDGE_FIELD,
       {
         key: "shape",
@@ -592,7 +653,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       edge: "no",
       shape: "photo",
     }),
-    toHtml: (p, _theme, o) => {
+    toHtml: (p, theme, o) => {
       const n = Number(p.share ?? NaN);
       const share = Number.isFinite(n) ? Math.min(70, Math.max(30, n)) : 50;
       const edge = p.edge === "yes";
@@ -600,6 +661,16 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       const button = p.buttonText
         ? `\n        <a class="btn" href="${escUrl(p.buttonLink || "#")}"${edit(o, "buttonText", "plain")}>${esc(p.buttonText)}</a>`
         : "";
+      if (p.side === "over") {
+        const picture = p.src
+          ? `<img src="${escUrl(p.src)}" alt="${esc(p.alt)}" loading="lazy" style="aspect-ratio:${edge ? "auto" : RATIOS[shape]}">`
+          : `<div class="over__none"></div>`;
+        return `<section class="block${edge ? " block--edge" : ""}">
+      <div class="figure figure--${edge ? "edge" : "rounded"}">
+        ${onPicture(p, theme, o, { picture, place: "middle", extra: edge ? " over--screen" : "", button })}
+      </div>
+    </section>`;
+      }
       // The picture always comes first in the page, so a phone shows it above its words.
       return `<section class="block split split--${choice(p.side, ["left", "right"], "left")}${edge ? " split--edge" : ""}" style="--pic:${share}fr;--words:${100 - share}fr;--part:${(100 - share) / 100}">
       <figure class="split__pic">${

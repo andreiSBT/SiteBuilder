@@ -85,6 +85,15 @@ const KINDS = ["soft", "accent", "swap", "own", "photo"];
 /** What a picture is taken to be until it arrives, and what its words are chosen for. */
 const UNDER_PHOTO = "#14181d";
 
+/** From 0 to 0.9: how much of a picture is given up so that words can be read on it. */
+export function photoShade(value: unknown): number {
+  const shade = Number(value ?? 45);
+  return Number.isFinite(shade) ? Math.min(90, Math.max(0, shade)) / 100 : 0.45;
+}
+
+/** Colours for words on a picture that isn't behind the whole block. */
+export const ON_PHOTO = (theme: Theme) => (bandOf({ back: "photo" }, theme) as Band).style;
+
 /** What a block asks to have behind it. Its theme has been through `cleanTheme()`. */
 export function bandOf(props: BlockProps, theme: Theme): Band | "same" | null {
   const kind = String(props.back ?? "none");
@@ -110,7 +119,6 @@ export function bandOf(props: BlockProps, theme: Theme): Band | "same" | null {
   // A button the colour of what's behind it is only words, so it's turned over.
   const lost = kind === "accent" || (contrast(theme.accent, bg) ?? 9) < 1.5;
   const [button, on] = lost ? [words, bg] : [theme.accent, "#ffffff"];
-  const shade = Number(props.backShade ?? 45);
 
   return {
     kind,
@@ -119,7 +127,7 @@ export function bandOf(props: BlockProps, theme: Theme): Band | "same" | null {
       photo: {
         src: props.backPhoto,
         place: props.backPlace === "top" ? "0%" : props.backPlace === "bottom" ? "100%" : "50%",
-        shade: Number.isFinite(shade) ? Math.min(90, Math.max(0, shade)) / 100 : 0.45,
+        shade: photoShade(props.backShade),
       },
     }),
   };
