@@ -68,7 +68,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** Set by dragging on the page, so they mean nothing to somebody who can't see it. */
 const BY_HAND = new Set(["", "button"].flatMap((prefix) => BOX_KEYS.map((key) => boxKey(prefix, key))));
 
-type LookField = Extract<Field, { type: "select" | "number" | "pagelink" }> | { key: string; label: string; type: "text" | "color" };
+type LookField = Extract<Field, { type: "select" | "number" | "pagelink" }> | { key: string; label: string; type: "text" | "color" | "link" };
 
 /**
  * The choices Claude gets for a block, read off the same list the side panel is
@@ -77,11 +77,20 @@ type LookField = Extract<Field, { type: "select" | "number" | "pagelink" }> | { 
 const lookFields = (type: BlockType): LookField[] =>
   BLOCKS[type].fields.filter(
     (f): f is LookField =>
-      ((f.type === "select" || f.type === "number" || f.type === "pagelink" || f.type === "color") && !BY_HAND.has(f.key)) ||
+      ((f.type === "select" || f.type === "number" || f.type === "pagelink" || f.type === "color" || f.type === "link") && !BY_HAND.has(f.key)) ||
       // The form is the one block with small words of its own, and they'd
       // otherwise stay in English on a page that isn't.
       (type === "form" && f.type === "text" && f.key !== "buttonText")
   );
+
+/** Somewhere a link can go, or nothing. People leave off the front, and so does Claude. */
+function linkFrom(value: unknown): string | undefined {
+  const link = String(value ?? "").trim();
+  if (/^(?:#[\w-]*|https?:\/\/\S+|mailto:\S+|tel:[\d+ ()-]+)$/i.test(link)) return link;
+  if (/^[^\s@/:]+@[^\s@/:]+\.[a-z]{2,}$/i.test(link)) return `mailto:${link}`;
+  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?$/i.test(link)) return `https://${link}`;
+  return undefined;
+}
 
 /** Only choices that exist, and numbers the sliders could reach. */
 function cleanLook(type: BlockType, look: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -98,8 +107,9 @@ function cleanLook(type: BlockType, look: Record<string, unknown> | undefined): 
       if (HEX.test(String(value))) clean[field.key] = String(value);
     } else if (field.type === "text") {
       if (typeof value === "string") clean[field.key] = richToText(value).slice(0, 300);
-    } else if (typeof value === "string" && /^(?:#[\w-]*|https?:\/\/\S+|mailto:\S+|tel:[\d+ ()-]+)$/i.test(value.trim())) {
-      clean[field.key] = value.trim();
+    } else {
+      const link = linkFrom(value);
+      if (link !== undefined) clean[field.key] = link;
     }
   }
   return clean;
@@ -185,6 +195,12 @@ export function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
       break;
     case "footer":
       plain("text", item.text);
+      if (item.cards) {
+        words.links = (trim ? item.cards.slice(0, 8) : item.cards).map((card) => ({
+          label: richToText(cut(card.title, 100)),
+          href: linkFrom(card.body) ?? "#",
+        }));
+      }
       break;
     case "split":
       rich("heading", item.heading ?? item.title);
@@ -282,6 +298,9 @@ export function siteToAiPage(site: Site, pageId: string): AiPage {
         ...(block.type === "prices" ? { price: card.price ?? "" } : {}),
       }));
     }
+    if (block.type === "footer" && Array.isArray(block.props.links)) {
+      item.cards = (block.props.links as Record<string, string>[]).map(({ label, href }) => ({ icon: "", title: label ?? "", body: href ?? "" }));
+    }
     // Only what isn't as it comes, so a page of ordinary blocks stays short.
     if (Object.hasOwn(BLOCKS, block.type)) {
       const usual = BLOCKS[block.type].defaults();
@@ -342,10 +361,10 @@ const WORDS: Record<BlockType, string> = {
   gallery: "stand-in pictures. title",
   prices: "menu, prices, hours or timetable. title, cards [{title, price (or a time), body}]",
   faq: "title, cards [{title: question, body: answer}]",
-  video: "caption. The person pastes the address",
+  video: "caption, look.url: a YouTube or Vimeo address, only one they gave you",
   form: "contact form that really sends. heading, text, buttonText. One, near the end. If the page isn't in English, look: nameLabel, emailLabel, phoneLabel, messageLabel, privacy, thanks, failed (its small words)",
   spacer: "gap or line, rarely needed",
-  footer: "small print. text. One, last",
+  footer: "small print. text, and under it a line of links: cards [{title: the link's words, body: where it goes (#page-slug, web address, mailto: or tel:)}]. Only addresses you were given. One, last",
 };
 
 export const WRITING = `Writing: short, real sentences about this subject, in its own voice and the page's language. Never filler, "Welcome to", "unlock", "elevate" or "passion for". Never invent facts like years, awards, addresses, phone numbers or reviews: leave a plain gap, like "Your address here".`;

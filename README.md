@@ -119,6 +119,11 @@ word you bolded yourself stays bold through an edit that wasn't about it.
 If Claude is off, or has spent its daily allowance, the home page doesn't say so and stop:
 Blocky writes the site itself.
 
+It could only ever change what it's told about, and for a while that left out the line of links in a
+footer: it saw the small print above them and said, truthfully, that there was nothing else there. They
+go along now as the footer's cards, and so does a video's address. A new kind of list in a block needs
+adding to `siteToAiPage()`, `toWords()` and `listOf()`.
+
 ### On your subscription, not an API key
 
 A **Claude Pro or Max plan doesn't include the API** — the API is billed separately

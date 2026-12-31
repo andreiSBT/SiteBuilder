@@ -287,14 +287,19 @@ const cardFrom = (given: Record<string, unknown>, was?: Card): Card => {
   return { icon: word("icon"), title: word("title"), body: word("body"), price: word("price") };
 };
 
+/** Where a block keeps what Claude calls its cards. A footer's are its links. */
+const listOf = (type: BlockType) => (type === "footer" ? "links" : "items");
+
 /** The cards after a change, with any that weren't mentioned exactly as they were. */
 function cardsAfter(block: Block, sent: AiItem, given: unknown): unknown[] | undefined {
-  const was = Array.isArray(block.props.items) ? (block.props.items as Record<string, unknown>[]) : [];
+  const list = listOf(block.type);
+  const was = Array.isArray(block.props[list]) ? (block.props[list] as Record<string, unknown>[]) : [];
   const old = sent.cards ?? [];
-  const made = (card: Card) => (toWords({ type: block.type, cards: [card] }, false).items as Record<string, unknown>[])?.[0];
+  const made = (card: Card) => (toWords({ type: block.type, cards: [card] }, false)[list] as Record<string, unknown>[])?.[0];
   if (Array.isArray(given)) {
     const cards = given.filter(isRecord).map((card) => cardFrom(card));
-    return cards.length ? cards.map((card, i) => ({ ...was[i], ...made(card) })) : undefined;
+    // A footer can do without its links. A list of prices with none in it is a slip.
+    return cards.length || list === "links" ? cards.map((card, i) => ({ ...was[i], ...made(card) })) : undefined;
   }
   if (!isRecord(given)) return undefined;
   const kept = was.flatMap((item, i) => {
@@ -327,7 +332,7 @@ function reworded(block: Block, sent: AiItem, given: Record<string, unknown>): B
     ...toWords(itemFrom(block.type, { ...given, look: { ...loose, ...(isRecord(given.look) ? given.look : {}) } }), false),
   };
   const items = cardsAfter(block, sent, given.cards);
-  if (items) props.items = items;
+  if (items) props[listOf(block.type)] = items;
   return { ...block, props };
 }
 
