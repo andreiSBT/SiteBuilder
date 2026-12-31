@@ -91,8 +91,8 @@ export const KNOWS: { ask: RegExp; say: string; open?: Window }[] = [
     say: "Your site is kept in this browser as you work. Auto-save is in Settings, and signing in keeps a copy in your account for other computers.",
   },
   {
-    ask: /\b(reviews? (?:us|link|button|page|block)|(?:leave|get|more|google|tripadvisor|ask for) (?:\w+ ){0,2}reviews?)\b/i,
-    say: "Add a Review us block, then paste the address of your review page into its button, in the Block tab. For Google, open your Business Profile and look for “Ask for reviews” to get the link.",
+    ask: /\b(reviews? (?:us|link|button|page|block)|ratings?|rate (?:us|me|my)|(?:leave|get|more|google|tripadvisor|ask for) (?:\w+ ){0,2}reviews?)\b/i,
+    say: "Add a Review us block. People press a star right on your page, and it turns up under Messages. To send them to Google too, add a place in the Block tab and paste the address of your review page. To find it, open your Business Profile and look for “Ask for reviews” to get the link.",
   },
   {
     ask: /\b(messages?|inbox|contact form|form)\b/i,

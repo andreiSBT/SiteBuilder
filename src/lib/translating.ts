@@ -11,8 +11,8 @@ import { BLOCKS } from "./blocks";
  */
 
 const WORDS = ["heading", "subheading", "title", "text", "buttonText", "alt", "caption"] as const;
-/** The form's small words. They aren't in the notes until somebody has changed them. */
-const SMALL = BLOCKS.form.fields.flatMap((f) => (f.type === "text" && f.key !== "buttonText" ? [f.key] : []));
+/** The small words of the form and the stars. They aren't in the notes until somebody has changed them. */
+const small = (type: "form" | "review") => BLOCKS[type].fields.flatMap((f) => (f.type === "text" && f.key !== "buttonText" ? [f.key] : []));
 
 type Fields = Record<string, unknown>;
 const isFields = (v: unknown): v is Fields => !!v && typeof v === "object" && !Array.isArray(v);
@@ -23,11 +23,11 @@ function leftOf(item: AiItem, given: Fields): Fields {
   const left: Fields = {};
   for (const key of WORDS) if (wordy(item[key]) && !(key in given)) left[key] = item[key];
 
-  if (item.type === "form") {
+  if (item.type === "form" || (item.type === "review" && item.look?.rate !== "no")) {
     const look = isFields(given.look) ? given.look : {};
-    const usual = BLOCKS.form.defaults();
-    const small = SMALL.filter((key) => !(key in look) && !(key in given)).map((key) => [key, item.look?.[key] ?? usual[key]]);
-    const words = small.filter(([, value]) => wordy(value));
+    const usual = BLOCKS[item.type].defaults();
+    const unsaid = small(item.type).filter((key) => !(key in look) && !(key in given)).map((key) => [key, item.look?.[key] ?? usual[key]]);
+    const words = unsaid.filter(([, value]) => wordy(value));
     if (words.length) left.look = Object.fromEntries(words);
   }
 

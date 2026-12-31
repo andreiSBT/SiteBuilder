@@ -18,6 +18,8 @@ export type Message = {
   email: string;
   phone: string;
   body: string;
+  /** From one to five, if it came from the stars rather than the form. */
+  rating?: number;
   read: boolean;
   at: number;
 };
@@ -30,6 +32,17 @@ export async function createInbox(userId: string, name: string): Promise<string>
     name,
   ]);
   return id;
+}
+
+/**
+ * A rating is kept as a message that opens with its stars and has no email address.
+ * The form won't send without one, so nothing else can look like this.
+ */
+export const ratingBody = (rating: number, words: string) => `${"★".repeat(rating)}${"☆".repeat(5 - rating)}\n${words}`;
+
+function readRating(email: string, body: string): { rating?: number; body: string } {
+  const found = email ? null : /^(★{1,5})☆{0,4}\n/.exec(body);
+  return found ? { rating: found[1].length, body: body.slice(found[0].length) } : { body };
 }
 
 export type NewMessage = { name: string; email: string; phone: string; body: string };
@@ -104,7 +117,7 @@ export async function readInbox(userId: string) {
         name: r.name,
         email: r.email,
         phone: r.phone,
-        body: r.body,
+        ...readRating(r.email, r.body),
         read: r.read_at !== null,
         at: r.created_at.getTime(),
       })

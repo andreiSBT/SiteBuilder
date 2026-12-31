@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, cleanTheme } from "./blocks";
+import { BLOCKS, DEFAULT_THEME, cleanTheme } from "./blocks";
 import type { Block, Page, Site } from "./types";
 
 /**
@@ -20,6 +20,9 @@ export function projectFromHtml(html: string): unknown | null {
 
 /** An inbox's id. It ends up inside a script in the page, so nothing else will do. */
 export const VALID_INBOX = /^[0-9a-f]{20}$/;
+
+/** Does this block send its owner something? A contact form does, and stars that are pressed on the page. */
+export const reachesOwner = (block: Block) => block.type === "form" || (block.type === "review" && block.props.rate === "yes");
 
 export function slugify(name: string): string {
   return (
@@ -116,6 +119,15 @@ const isBlock = (b: Block) =>
   !!b && typeof b.id === "string" && typeof b.type === "string" && !!b.props && typeof b.props === "object";
 
 /**
+ * A review block from when all it could do was link somewhere. It carries on doing that,
+ * with the words it would need if somebody switches the stars on.
+ */
+const withRate = (block: Block): Block =>
+  block.type === "review" && !("rate" in block.props)
+    ? { ...block, props: { ...BLOCKS.review.defaults(), rate: "no", ...block.props } }
+    : block;
+
+/**
  * Accept anything that was ever written to localStorage or a project file and
  * return a valid Site. Sites saved before pages existed had a top-level
  * `blocks` array; those become a single "Home" page.
@@ -159,7 +171,7 @@ export function migrate(raw: unknown): Site {
         typeof p?.slug === "string" && /^[a-z0-9-]+$/.test(p.slug)
           ? p.slug
           : slugify(String(p?.slug || p?.name || `page-${i + 1}`)),
-      blocks: Array.isArray(p?.blocks) ? p.blocks.filter(isBlock) : [],
+      blocks: Array.isArray(p?.blocks) ? p.blocks.filter(isBlock).map(withRate) : [],
     }));
     return keepFootersLast({ title, theme, nav, published, ...about, pages });
   }
@@ -171,7 +183,7 @@ export function migrate(raw: unknown): Site {
       nav,
       published,
       ...about,
-      pages: [{ id: newId("page"), name: "Home", slug: "home", blocks: (r.blocks as Block[]).filter(isBlock) }],
+      pages: [{ id: newId("page"), name: "Home", slug: "home", blocks: (r.blocks as Block[]).filter(isBlock).map(withRate) }],
     };
   }
 

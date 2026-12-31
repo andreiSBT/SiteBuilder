@@ -6,6 +6,12 @@ import { timeAgo } from "@/lib/projects";
 import { useDialog } from "./Dialogs";
 import Modal from "./Modal";
 
+/** As many as the server sends for one site. Past that, older ratings aren't in the average. */
+const SHOWN = 200;
+
+const stars = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
+const from = (m: Message) => m.name || "Somebody";
+
 const action =
   "rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium transition hover:bg-slate-100";
 
@@ -38,6 +44,8 @@ export default function InboxDialog({
   const inbox = site ? site.inbox : (picked ?? (sites.length === 1 ? sites[0][0] : undefined));
   const name = site ? site.title : sites.find(([id]) => id === inbox)?.[1];
   const messages = all.filter((m) => m.inbox === inbox);
+  const ratings = messages.flatMap((m) => m.rating ?? []);
+  const average = ratings.reduce((sum, n) => sum + n, 0) / ratings.length;
 
   if (!site && !name && sites.length > 0) {
     return (
@@ -68,7 +76,7 @@ export default function InboxDialog({
 
   const remove = async (message: Message) => {
     const ok = await dialog.confirm({
-      title: `Delete the message from ${message.name}?`,
+      title: `Delete the ${message.rating ? "rating" : "message"} from ${from(message)}?`,
       message: "This can't be undone.",
       confirmLabel: "Delete",
       danger: true,
@@ -93,8 +101,15 @@ export default function InboxDialog({
       {messages.length === 0 && (
         <p className="px-6 py-14 text-center text-sm leading-relaxed text-slate-500">
           {site
-            ? "Nothing yet. When somebody fills in this site's contact form, it turns up here."
-            : "Nothing yet. When somebody fills in a contact form on one of your sites, it turns up here."}
+            ? "Nothing yet. When somebody fills in this site's contact form or rates it, it turns up here."
+            : "Nothing yet. When somebody fills in a contact form or rates one of your sites, it turns up here."}
+        </p>
+      )}
+      {ratings.length > 0 && (
+        <p className="flex items-baseline gap-2 border-b border-slate-100 px-5 py-3 text-sm text-slate-600">
+          <span className="text-lg font-semibold text-slate-900">{average.toFixed(1)}</span>
+          <span aria-hidden="true" className="text-amber-500">★</span>
+          out of 5, from {messages.length >= SHOWN ? "the latest " : ""}{ratings.length} {ratings.length === 1 ? "rating" : "ratings"}
         </p>
       )}
       <ul className="flex flex-col gap-0.5 p-2">
@@ -117,9 +132,14 @@ export default function InboxDialog({
                   <span
                     className={`block truncate text-sm text-slate-900 ${message.read ? "" : "font-semibold"}`}
                   >
-                    {message.name}
+                    {message.rating && (
+                      <span role="img" aria-label={`${message.rating} out of 5`} className="mr-2 text-amber-500">
+                        {stars(message.rating)}
+                      </span>
+                    )}
+                    {from(message)}
                   </span>
-                  {!open && (
+                  {!open && message.body && (
                     <span className="block truncate text-xs text-slate-500">{message.body}</span>
                   )}
                 </span>
@@ -130,20 +150,18 @@ export default function InboxDialog({
               {open && (
                 <div className="px-3 pb-4 pl-8 pt-1">
                   <p className="text-xs text-slate-500">
-                    {message.email}
-                    {message.phone && ` · ${message.phone}`} ·{" "}
-                    {new Date(message.at).toLocaleString()}
+                    {[message.email, message.phone, new Date(message.at).toLocaleString()].filter(Boolean).join(" · ")}
                   </p>
                   <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
-                    {message.body}
+                    {message.body || "No comment, only the stars."}
                   </p>
                   <div className="mt-3 flex gap-1.5">
-                    <a
+                    {message.email && <a
                       href={`mailto:${encodeURIComponent(message.email)}?subject=${encodeURIComponent(`Re: your message to ${message.site}`)}`}
                       className="rounded bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700"
                     >
                       Reply by email
-                    </a>
+                    </a>}
                     <button
                       onClick={() => {
                         setOpenId(null);

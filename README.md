@@ -431,10 +431,18 @@ block does a menu, or opening hours.
 editor they're always open and aren't really `<details>`, because pressing space in the
 question would shut it on whoever was typing.
 
-**Review us** — five stars, a line asking, and a button for each place people can leave a review:
-Google, Tripadvisor, wherever you are. The stars go where the first button goes, because people press
-them. They don't ask how many first and send the unhappy ones somewhere quieter: Google forbids that, and
-it isn't honest. It only asks. To *show* what people have said, use a feature grid, or tell Blocky "add reviews".
+**Review us** — five stars for visitors to press, right there on the page. Picking one opens a box for a
+comment and a name, both optional, and it goes where contact form messages go: *Messages*, with the average
+at the top. Nobody but the owner sees them, so the page never claims a score. It can have a button for each place people
+can review you as well, like Google or Tripadvisor, or be only that: *What pressing a star does* chooses.
+
+Everybody gets the same page whatever they pick. Asking how many stars first, and showing only the happy ones the
+way to Google, is something Google forbids, and it isn't honest. To *show* what people have said, use a feature
+grid, or tell Blocky "add reviews".
+
+A rating is kept as a message that starts with its stars and has no email address, which a form can't send, so it
+needed nothing new in the database. Nothing stops one person rating twice beyond the limit of five an hour: a
+published page is sandboxed, and has nowhere to remember them.
 
 **Videos** — a picture that links to the video, not a player. Published pages are sandboxed,
 and the players refuse to run in one. YouTube addresses bring their own picture.

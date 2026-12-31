@@ -7,7 +7,7 @@ import { pageTouched } from "@/lib/history";
 import { recallKey, updateLiveSite } from "@/lib/liveClient";
 import { addressOf, noLongerAt, publishedTo } from "@/lib/published";
 import { richToText, sanitizeRich } from "@/lib/sanitize";
-import { aboveFooter, emptySite, migrate, newId, newPage, projectFromHtml } from "@/lib/site";
+import { aboveFooter, emptySite, migrate, newId, newPage, projectFromHtml, reachesOwner } from "@/lib/site";
 import type { Block, BlockType, Field, Page, Site } from "@/lib/types";
 import {
   borrowsInbox,
@@ -523,7 +523,7 @@ export default function Editor() {
   // ---- the contact form ----
 
   const inbox = useInbox(user?.id ?? null);
-  const hasForm = site.pages.some((p) => p.blocks.some((b) => b.type === "form"));
+  const hasForm = site.pages.some((p) => p.blocks.some(reachesOwner));
   // A site opened from somebody else's file still sends to them.
   const inboxElsewhere =
     !!site.inbox && !!inbox.inboxes && !inbox.inboxes.includes(site.inbox);
@@ -1850,7 +1850,7 @@ export default function Editor() {
             owner={owner}
             warning={
               hasForm && !site.inbox
-                ? "The contact form on this site isn't connected, so nobody will be able to send it. " +
+                ? "This site has a form or stars on it that aren't connected, so nobody will be able to send them. " +
                   (account.available
                     ? "Sign in first, and messages will come to you here."
                     : "It needs an account, and those aren't switched on here.")
@@ -2387,7 +2387,7 @@ export default function Editor() {
                       </ActionBtn>
                     </div>
                   </div>
-                  {selected.type === "form" && (
+                  {reachesOwner(selected) && (
                     <FormStatus
                       connected={!!site.inbox}
                       elsewhere={inboxElsewhere}
@@ -2509,7 +2509,7 @@ export default function Editor() {
   );
 }
 
-/** Says where a contact form's messages end up, before anybody relies on it. */
+/** Says where a contact form's messages, or ratings, end up, before anybody relies on it. */
 function FormStatus({
   connected,
   elsewhere,
@@ -2531,10 +2531,10 @@ function FormStatus({
   const good = connected && (!elsewhere || !!owner);
   const words = owner
     ? connected
-      ? `Connected. Messages from this form go to ${owner}.`
+      ? `Connected. What people send from here goes to ${owner}.`
       : `It can't send anything until ${owner} has opened the site.`
     : elsewhere
-    ? "Messages from this form go to somebody else's account."
+    ? "What people send from here goes to somebody else's account."
     : connected
       ? "Connected. They turn up under Messages, on the home page."
       : signedIn

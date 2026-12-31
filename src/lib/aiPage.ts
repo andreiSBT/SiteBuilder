@@ -87,9 +87,9 @@ const lookFields = (type: BlockType): LookField[] =>
   BLOCKS[type].fields.filter(
     (f): f is LookField =>
       ((f.type === "select" || f.type === "number" || f.type === "pagelink" || f.type === "color" || f.type === "link") && !BY_HAND.has(f.key)) ||
-      // The form is the one block with small words of its own, and they'd
+      // The form and the stars have small words of their own, and they'd
       // otherwise stay in English on a page that isn't.
-      (type === "form" && f.type === "text" && f.key !== "buttonText")
+      ((type === "form" || type === "review") && f.type === "text" && f.key !== "buttonText")
   );
 
 /** Somewhere a link can go, or nothing. People leave off the front, and so does Claude. */
@@ -214,6 +214,7 @@ export function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
       else {
         rich("heading", item.heading ?? item.title);
         rich("text", item.text);
+        plain("buttonText", item.buttonText);
       }
       if (item.cards) {
         words.links = (trim ? item.cards.slice(0, 8) : item.cards).map((card) => ({
@@ -426,7 +427,7 @@ const WORDS: Record<BlockType, string> = {
   gallery: "pictures. title, cards [{title, body: a caption on or under it}]",
   prices: "menu, prices, hours or timetable. title, cards [{title, price (or a time), body}]",
   faq: "title, cards [{title: question, body: answer}]",
-  review: "asks visitors to leave a review somewhere else. heading, text, cards [{title: button words, like Review us on Google, body: address of that review page}]. Only addresses you were given: without one leave body empty and say to paste it. Not for showing reviews: that's features",
+  review: "five stars visitors press to rate the business right here (look.rate yes), sent to the owner's Messages, never shown on the page. heading, text, buttonText, and only for review sites, like Google: cards [{title: button words, body: address of that review page}]. Only addresses you were given. If the page isn't in English, look: messageLabel, nameLabel, privacy, thanks, failed (its small words)",
   video: "caption, look.url: a YouTube or Vimeo address, only one they gave you",
   form: "contact form that really sends. heading, text, buttonText. One, near the end. If the page isn't in English, look: nameLabel, emailLabel, phoneLabel, messageLabel, privacy, thanks, failed (its small words)",
   spacer: "gap or line, rarely needed",

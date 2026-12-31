@@ -323,6 +323,36 @@ function videoPicture(url: string): string {
 export const youtubeId = (url: string): string | undefined =>
   /(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i.exec(url)?.[1];
 
+const RATING = { key: "rate", is: "yes" } as const;
+
+/**
+ * Five stars to press, then room for a comment. It's sent the way a contact form is.
+ *
+ * They're radio buttons underneath, so the arrow keys work and a screen reader says
+ * "4 of 5". The rest stays out of the way until one is picked, and looks the same
+ * whichever that was: hiding the comment box from happy people, or showing only
+ * them the way to Google, is how a rating stops being worth anything.
+ */
+function ratingForm(p: BlockProps, stars: string, o?: RenderOpts): string {
+  const label = (key: string) => `<span${edit(o, key, "plain")}>${esc(p[key])}</span>`;
+  const wrap = o?.edit ? "div" : "label";
+  const inert = o?.edit ? ' tabindex="-1" readonly' : "";
+  const five = [1, 2, 3, 4, 5]
+    .map((n) => (o?.edit ? `<span class="rate__star">★</span>` : `<label class="rate__star"><input type="radio" name="rating" value="${n}" aria-label="${n} / 5" required>★</label>`))
+    .join("");
+  return `<form class="form rate" data-form data-thanks="${esc(p.thanks)}" data-failed="${esc(p.failed)}">
+        <div class="rate__stars${stars === "accent" ? " stars--accent" : ""}" role="radiogroup" aria-label="★ 1–5">${five}</div>
+        <div class="rate__more">
+          <${wrap} class="field">${label("messageLabel")}<textarea name="message" rows="3" maxlength="2000"${inert}></textarea></${wrap}>
+          <${wrap} class="field">${label("nameLabel")}<input name="name" autocomplete="name" maxlength="200"${inert}></${wrap}>
+          ${o?.edit ? `<span class="btn"${edit(o, "buttonText", "plain")}>${esc(p.buttonText)}</span>` : `<button type="button" class="btn">${esc(p.buttonText)}</button>`}
+          ${p.privacy ? `<p class="form__privacy"${edit(o, "privacy", "plain")}>${esc(p.privacy)}</p>` : ""}
+        </div>
+        <input class="form__trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <p class="form__note" role="status" hidden></p>
+      </form>`;
+}
+
 /** What each picture shape actually means, as a CSS aspect ratio. */
 const RATIOS: Record<string, string> = {
   wide: "16 / 9",
@@ -1016,10 +1046,20 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
     type: "review",
     name: "Review us",
     icon: "☆",
-    description: "Asks for a review, with buttons to where people leave one",
+    description: "Stars people press to rate you, and links to review sites",
     fields: [
       { key: "heading", label: "Heading", type: "rich" },
       { key: "text", label: "Text", type: "rich" },
+      {
+        key: "rate",
+        label: "What pressing a star does",
+        type: "select",
+        options: [
+          // First, because the panel shows the first one for a block from before there was a choice.
+          { value: "no", label: "Goes to the first place below" },
+          { value: "yes", label: "Rates you here, on the page" },
+        ],
+      },
       {
         key: "stars",
         label: "Stars",
@@ -1030,16 +1070,22 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
           { value: "none", label: "No stars" },
         ],
       },
+      { key: "messageLabel", label: "Words above the box for a comment", type: "text", when: RATING },
+      { key: "nameLabel", label: "Words above the box for a name", type: "text", when: RATING },
+      { key: "buttonText", label: "Send button", type: "text", when: RATING },
+      { key: "privacy", label: "Line about who sees it", type: "text", when: RATING },
+      { key: "thanks", label: "Shown once it's sent", type: "text", when: RATING },
+      { key: "failed", label: "Shown if it doesn't send", type: "text", when: RATING },
       {
         key: "links",
-        label: "Where to review you",
+        label: "Other places to review you",
         type: "list",
         addLabel: "Add a place",
         itemFields: [
           { key: "label", label: "Button text", type: "text" },
           { key: "href", label: "Goes to", type: "pagelink" },
         ],
-        newItem: () => ({ label: "Review us on Tripadvisor", href: "#" }),
+        newItem: () => ({ label: "Review us on Google", href: "#" }),
       },
       {
         key: "variant",
@@ -1056,9 +1102,16 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
     ],
     defaults: () => ({
       heading: "How did we do?",
-      text: "If you have a minute, leave us a review. It helps other people find us.",
+      text: "Pick a star. It only takes a second.",
+      rate: "yes",
       stars: "gold",
-      links: [{ label: "Review us on Google", href: "#" }],
+      messageLabel: "Anything you'd like to add?",
+      nameLabel: "Your name, if you like",
+      buttonText: "Send",
+      privacy: "This goes to us and isn't shown on the page.",
+      thanks: "Thank you. We read every one.",
+      failed: "That didn't send. Please try again in a moment.",
+      links: [],
       variant: "solid",
       shape: "theme",
       align: "center",
@@ -1069,6 +1122,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       // People press the stars, so they go where the first button does. A screen reader
       // and the Tab key only meet the button: it says where it goes, and once is enough.
       const first = escUrl(links[0]?.href);
+      const rating = p.rate === "yes";
       const five = `<span class="stars${modifier("stars", stars, "gold")}" aria-hidden="true">★★★★★</span>`;
       const row = first && first !== "#" && !o?.edit ? `<a class="stars-link" href="${first}" tabindex="-1" aria-hidden="true">${five}</a>` : five;
       const buttons = links
@@ -1076,9 +1130,10 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
         .join("\n        ");
       const align = choice(p.align, ["left", "center", "right"], "center");
       return `<section class="block review review--${align}">
-      ${stars === "none" ? "" : row}
+      ${rating || stars === "none" ? "" : row}
       ${p.heading ? `<h2${edit(o, "heading")}>${richToHtml(p.heading)}</h2>` : ""}
       ${p.text ? `<div class="prose"${edit(o, "text")}>${richToHtml(p.text, { paragraphs: true })}</div>` : ""}
+      ${rating ? ratingForm(p, stars, o) : ""}
       ${buttons ? `<div class="review__links">\n        ${buttons}\n      </div>` : ""}
     </section>`;
     },

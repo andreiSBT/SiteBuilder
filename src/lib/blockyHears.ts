@@ -98,7 +98,7 @@ const PARTS: [part: string, match: RegExp][] = [
   ["heading", /\bheadings?\b/],
   ["hours", /\b(?:(?:opening|open|closing|business|our) (?:times?|hours)|hours|times (?:were|we are|we) open|when (?:were|we are|we) open|the times|timetable)\b/],
   ["faq", /\b(?:faqs?|q ?(?:and|&) ?a|(?:same|common|frequent\w*|silly|all the|3|three|few) (?:\w+ )?questions|questions?|asks? (?:\w+ ){0,4}(?:same|stuff|things|if|whether))\b/],
-  ["review", /\b(?:reviews? us|leave (?:\w+ )?(?:a )?reviews?|ask(?:ing)? (?:\w+ ){0,3}for (?:\w+ )?reviews?|review (?:buttons?|links?)|(?:google|tripadvisor|trustpilot) reviews?)\b/],
+  ["review", /\b(?:reviews? us|rate (?:us|me|my \w+|the (?:site|website|page|place|shop))|ratings?|stars? (?:rating|people|to press)|leave (?:\w+ )?(?:a )?reviews?|ask(?:ing)? (?:\w+ ){0,3}for (?:\w+ )?reviews?|review (?:buttons?|links?)|(?:google|tripadvisor|trustpilot) reviews?)\b/],
   ["reviews", /\b(?:reviews?|testimonials?|(?:nice |lovely |good )?(?:things|stuff|what) (?:people|customers|guests) (?:say|said|have said|wrote))\b/],
   ["team", /\b(?:(?:the|our|my) (?:team|staff|crew|gang|chefs?|people who work)|who works|meet the|whos who)\b/],
   ["directions", /\b(?:directions|how to (?:get|find)|where (?:we|to find|you|are we)|find us|address|location|parking|park)\b/],

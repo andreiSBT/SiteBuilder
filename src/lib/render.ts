@@ -6,7 +6,7 @@ import { blockDragScript } from "./dragBlocks";
 import { dropPicturesScript } from "./dropPictures";
 import { inlineEditorScript } from "./inlineEditor";
 import { richToText } from "./sanitize";
-import { VALID_INBOX } from "./site";
+import { reachesOwner, VALID_INBOX } from "./site";
 import type { Page, Site } from "./types";
 
 /** A value written into a script, where "</script>" would end it early. */
@@ -390,6 +390,25 @@ const REVIEW_CSS = `
 .review--center .review__links { justify-content: center; }
 .review--right .review__links { justify-content: flex-end; }`;
 
+const RATE_CSS = `
+.rate { max-width: 26em; margin-top: 14px; text-align: left; }
+.review--center .rate { margin-inline: auto; }
+.review--right .rate { margin-left: auto; }
+.rate__stars { display: flex; margin: 0 -5px; color: #f0a500; }
+.review--center .rate__stars { justify-content: center; }
+.review--right .rate__stars { justify-content: flex-end; }
+.review--center .form__note { text-align: center; }
+.review--right .form__note { text-align: right; }
+.rate__stars.stars--accent { color: var(--link); }
+.rate__star { position: relative; padding: 0 5px; font-size: 44px; line-height: 1.1; cursor: pointer; }
+.rate__star input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.rate__star:has(input) { color: color-mix(in srgb, currentColor 45%, transparent); }
+.rate__stars:not(:hover) .rate__star:has(:checked), .rate__stars:not(:hover) .rate__star:has(~ .rate__star :checked),
+.rate__star:hover, .rate__star:has(~ .rate__star:hover) { color: inherit; }
+.rate__star:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 6px; }
+.rate__more { display: grid; gap: 14px; }
+.rate:has([type=radio]):not(:has(:checked)) .rate__more { display: none; }`;
+
 /** Rules for what only some sites have. The rest come out as they always did. */
 function extraCss(site: Site): string {
   const blocks = site.pages.flatMap((page) => page.blocks);
@@ -400,6 +419,7 @@ function extraCss(site: Site): string {
   return [
     // First, so a band can still change the colour of what's in it.
     some((b) => b.type === "review") ? REVIEW_CSS : "",
+    some((b) => b.type === "review" && reachesOwner(b)) ? RATE_CSS : "",
     banded || edged ? EDGE_CSS : "",
     edged ? WIDE_CSS : "",
     some((b) => b.type === "split") ? SPLIT_CSS : "",
@@ -732,7 +752,8 @@ function aboutTags(site: Site): string {
  * site without asking it first, and it's allowed from a sandboxed page.
  */
 function formScript(site: Site, origin: string, preview: boolean): string {
-  if (!site.pages.some((p) => p.blocks.some((b) => b.type === "form"))) return "";
+  if (!site.pages.some((p) => p.blocks.some(reachesOwner))) return "";
+  const rated = site.pages.some((p) => p.blocks.some((b) => b.type === "review" && reachesOwner(b)));
   const connected = !!site.inbox && VALID_INBOX.test(site.inbox);
   const to = inScript(connected ? `${origin}/api/inbox/${site.inbox}` : "");
   return `<script>
@@ -754,7 +775,7 @@ function formScript(site: Site, origin: string, preview: boolean): string {
       if (!to) return say(form.dataset.failed);
       var message = {};
       Array.prototype.forEach.call(form.elements, function (el) {
-        if (el.name) message[el.name] = el.value;
+        if (el.name${rated ? ' && (el.type !== "radio" || el.checked)' : ""}) message[el.name] = el.value;
       });
       button.disabled = true;
       note.hidden = true;

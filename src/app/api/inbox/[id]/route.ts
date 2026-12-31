@@ -1,9 +1,9 @@
-import { addMessage } from "@/lib/inboxStore";
+import { addMessage, ratingBody } from "@/lib/inboxStore";
 
 const MAX_BYTES = 20_000;
 
 /**
- * A message from somebody's contact form.
+ * A message from somebody's contact form, or a rating from the stars.
  *
  * Open to any website, because that's where the forms are: a downloaded page
  * can be anywhere. It never looks at who's signed in, so there's nothing here
@@ -23,6 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const text = await request.text();
     if (text.length > MAX_BYTES) return reply({ error: "too long" }, 413);
     body = JSON.parse(text);
+    if (!body || typeof body !== "object") throw new Error();
   } catch {
     return reply({ error: "unreadable" }, 400);
   }
@@ -40,7 +41,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     phone: take("phone", 60),
     body: take("message", 5000),
   };
-  if (!message.name || !message.body || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(message.email)) {
+  // Stars are enough by themselves, and nobody is asked who they are.
+  const rating = "rating" in body ? Number(body.rating) : null;
+  if (rating !== null) {
+    if (![1, 2, 3, 4, 5].includes(rating)) return reply({ error: "incomplete" }, 400);
+    Object.assign(message, { email: "", phone: "", body: ratingBody(rating, message.body) });
+  } else if (!message.name || !message.body || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(message.email)) {
     return reply({ error: "incomplete" }, 400);
   }
 
