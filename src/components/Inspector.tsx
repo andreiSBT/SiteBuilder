@@ -395,6 +395,10 @@ function LinkHint({ typed }: { typed: string }) {
   if (!trimmed) return null;
   const resolved = normalizeUrl(trimmed);
 
+  // What a new button comes with. Nobody typed it, so it isn't a mistake.
+  if (trimmed === "#")
+    return <p className="text-[11px] leading-relaxed text-slate-500">Doesn&apos;t go anywhere yet. Paste an address here.</p>;
+
   if (resolved === "#")
     return (
       <p className="text-[11px] leading-relaxed text-rose-600">

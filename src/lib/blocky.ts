@@ -82,6 +82,7 @@ const anyOf = (names: string[]) => [...names].sort((a, b) => b.length - a.length
 const COLOUR = `#[0-9a-f]{6}|#[0-9a-f]{3}|${anyOf(Object.keys(COLOURS))}`;
 
 const NAMES: [BlockType, string][] = [
+  ["review", "review us|leave (?:us )?a review|(?:google |tripadvisor )?review (?:buttons?|links?)"],
   ["form", "contact forms?|contact sections?|contact us|contact|forms?"],
   ["gallery", "photo gallery|picture gallery|gallery|pictures|photos|images"],
   ["prices", "price lists?|prices|pricing|food menu|menu|drinks list|(?:opening |business )?hours"],
@@ -509,6 +510,7 @@ function step(asked: Asked, text: string, brief: Brief): Step | null {
       faq: "Check the answers are true for you.",
       image: "It's a stand-in photo. Drop yours onto the page.",
       gallery: "Those are stand-in photos. Swap in yours from the Block tab.",
+      review: "Now paste the address of your review page into its button, in the Block tab.",
       video: "Paste its address in the Block tab.",
       form: "Messages reach you once you're signed in and the site is published.",
     };

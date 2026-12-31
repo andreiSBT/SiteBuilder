@@ -1,4 +1,4 @@
-import type { AiItem } from "./aiPage";
+import { HAS_LINKS, type AiItem } from "./aiPage";
 import { changesFrom, refTo, translating, type Changes, type Sheet } from "./aiNotes";
 import { BLOCKS } from "./blocks";
 
@@ -37,8 +37,8 @@ function leftOf(item: AiItem, given: Fields): Fields {
     const cards = (item.cards ?? []).flatMap((card, i) => {
       const change = done[String(i + 1)];
       if (change === null) return [];
-      // Under a footer's link is an address, not words.
-      const keys = item.type === "footer" ? (["title"] as const) : (["title", "body"] as const);
+      // Under a link is an address, not words.
+      const keys = HAS_LINKS.has(item.type) ? (["title"] as const) : (["title", "body"] as const);
       const words = keys.filter((key) => wordy(card[key]) && !(isFields(change) && key in change)).map((key) => [key, card[key]]);
       return words.length ? [[String(i + 1), Object.fromEntries(words)]] : [];
     });

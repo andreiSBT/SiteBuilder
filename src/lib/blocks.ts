@@ -1012,6 +1012,77 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
     },
   },
 
+  review: {
+    type: "review",
+    name: "Review us",
+    icon: "☆",
+    description: "Asks for a review, with buttons to where people leave one",
+    fields: [
+      { key: "heading", label: "Heading", type: "rich" },
+      { key: "text", label: "Text", type: "rich" },
+      {
+        key: "stars",
+        label: "Stars",
+        type: "select",
+        options: [
+          { value: "gold", label: "Gold" },
+          { value: "accent", label: "Main colour" },
+          { value: "none", label: "No stars" },
+        ],
+      },
+      {
+        key: "links",
+        label: "Where to review you",
+        type: "list",
+        addLabel: "Add a place",
+        itemFields: [
+          { key: "label", label: "Button text", type: "text" },
+          { key: "href", label: "Goes to", type: "pagelink" },
+        ],
+        newItem: () => ({ label: "Review us on Tripadvisor", href: "#" }),
+      },
+      {
+        key: "variant",
+        label: "Button style",
+        type: "select",
+        options: [
+          { value: "solid", label: "Solid" },
+          { value: "outline", label: "Outline" },
+          { value: "soft", label: "Soft tint" },
+        ],
+      },
+      SHAPE_FIELD,
+      ALIGN_FIELD,
+    ],
+    defaults: () => ({
+      heading: "How did we do?",
+      text: "If you have a minute, leave us a review. It helps other people find us.",
+      stars: "gold",
+      links: [{ label: "Review us on Google", href: "#" }],
+      variant: "solid",
+      shape: "theme",
+      align: "center",
+    }),
+    toHtml: (p, _theme, o) => {
+      const links = listOf(p.links);
+      const stars = choice(p.stars, ["gold", "accent", "none"], "gold");
+      // People press the stars, so they go where the first button does. A screen reader
+      // and the Tab key only meet the button: it says where it goes, and once is enough.
+      const first = escUrl(links[0]?.href);
+      const five = `<span class="stars${modifier("stars", stars, "gold")}" aria-hidden="true">★★★★★</span>`;
+      const row = first && first !== "#" && !o?.edit ? `<a class="stars-link" href="${first}" tabindex="-1" aria-hidden="true">${five}</a>` : five;
+      const buttons = links
+        .map((l, i) => `<a class="${btnClass({ variant: p.variant, shape: p.shape })}" href="${escUrl(l.href)}"${edit(o, `links.${i}.label`, "plain")}>${esc(l.label)}</a>`)
+        .join("\n        ");
+      const align = choice(p.align, ["left", "center", "right"], "center");
+      return `<section class="block review review--${align}">
+      ${stars === "none" ? "" : row}
+      ${p.heading ? `<h2${edit(o, "heading")}>${richToHtml(p.heading)}</h2>` : ""}
+      ${p.text ? `<div class="prose"${edit(o, "text")}>${richToHtml(p.text, { paragraphs: true })}</div>` : ""}
+      ${buttons ? `<div class="review__links">\n        ${buttons}\n      </div>` : ""}
+    </section>`;
+    },
+  },
   video: {
     type: "video",
     name: "Video",
@@ -1200,7 +1271,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
   },
 };
 
-// Any block can have something behind it, so it isn't written out fourteen times.
+// Any block can have something behind it, so it isn't written out fifteen times.
 for (const def of Object.values(BLOCKS)) def.fields.push(...BACK_FIELDS);
 
 export const BLOCK_ORDER: BlockType[] = [
@@ -1214,6 +1285,7 @@ export const BLOCK_ORDER: BlockType[] = [
   "gallery",
   "prices",
   "faq",
+  "review",
   "video",
   "form",
   "spacer",

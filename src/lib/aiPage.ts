@@ -15,7 +15,7 @@ import type { Block, BlockType, Field, Page, Site, Theme } from "./types";
  * simply left out, which is far more forgiving than a strict union.
  */
 const AiBlock = z.object({
-  type: z.enum(["hero", "heading", "text", "image", "split", "button", "features", "gallery", "prices", "faq", "video", "form", "spacer", "footer"]),
+  type: z.enum(["hero", "heading", "text", "image", "split", "button", "features", "gallery", "prices", "faq", "review", "video", "form", "spacer", "footer"]),
   /** Hero: the big line. */
   heading: z.string().optional(),
   /** Hero: the sentence under it. */
@@ -68,6 +68,9 @@ export type AiItem = z.infer<typeof AiBlock>;
 export const MAX_BLOCKS = 14;
 /** The most one message can add. */
 export const MAX_NEW = 12;
+
+/** What these have for cards is places to go: the words of a link, and its address. */
+export const HAS_LINKS = new Set<BlockType>(["footer", "review"]);
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -206,7 +209,12 @@ export function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
       plain("text", item.buttonText ?? item.text);
       break;
     case "footer":
-      plain("text", item.text);
+    case "review":
+      if (item.type === "footer") plain("text", item.text);
+      else {
+        rich("heading", item.heading ?? item.title);
+        rich("text", item.text);
+      }
       if (item.cards) {
         words.links = (trim ? item.cards.slice(0, 8) : item.cards).map((card) => ({
           label: richToText(cut(card.title, 100)),
@@ -355,7 +363,7 @@ export function siteToAiPage(site: Site, pageId: string): AiPage {
     }
     const photo = shelfName(block.type === "image" || block.type === "split" ? p.src : p.back === "photo" ? p.backPhoto : "");
     if (photo) item.photo = photo;
-    if (block.type === "footer" && Array.isArray(block.props.links)) {
+    if (HAS_LINKS.has(block.type) && Array.isArray(block.props.links)) {
       item.cards = (block.props.links as Record<string, string>[]).map(({ label, href }) => ({ icon: "", title: label ?? "", body: href ?? "" }));
     }
     // Only what isn't as it comes, so a page of ordinary blocks stays short.
@@ -418,6 +426,7 @@ const WORDS: Record<BlockType, string> = {
   gallery: "pictures. title, cards [{title, body: a caption on or under it}]",
   prices: "menu, prices, hours or timetable. title, cards [{title, price (or a time), body}]",
   faq: "title, cards [{title: question, body: answer}]",
+  review: "asks visitors to leave a review somewhere else. heading, text, cards [{title: button words, like Review us on Google, body: address of that review page}]. Only addresses you were given: without one leave body empty and say to paste it. Not for showing reviews: that's features",
   video: "caption, look.url: a YouTube or Vimeo address, only one they gave you",
   form: "contact form that really sends. heading, text, buttonText. One, near the end. If the page isn't in English, look: nameLabel, emailLabel, phoneLabel, messageLabel, privacy, thanks, failed (its small words)",
   spacer: "gap or line, rarely needed",

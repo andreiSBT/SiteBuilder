@@ -98,6 +98,7 @@ const PARTS: [part: string, match: RegExp][] = [
   ["heading", /\bheadings?\b/],
   ["hours", /\b(?:(?:opening|open|closing|business|our) (?:times?|hours)|hours|times (?:were|we are|we) open|when (?:were|we are|we) open|the times|timetable)\b/],
   ["faq", /\b(?:faqs?|q ?(?:and|&) ?a|(?:same|common|frequent\w*|silly|all the|3|three|few) (?:\w+ )?questions|questions?|asks? (?:\w+ ){0,4}(?:same|stuff|things|if|whether))\b/],
+  ["review", /\b(?:reviews? us|leave (?:\w+ )?(?:a )?reviews?|ask(?:ing)? (?:\w+ ){0,3}for (?:\w+ )?reviews?|review (?:buttons?|links?)|(?:google|tripadvisor|trustpilot) reviews?)\b/],
   ["reviews", /\b(?:reviews?|testimonials?|(?:nice |lovely |good )?(?:things|stuff|what) (?:people|customers|guests) (?:say|said|have said|wrote))\b/],
   ["team", /\b(?:(?:the|our|my) (?:team|staff|crew|gang|chefs?|people who work)|who works|meet the|whos who)\b/],
   ["directions", /\b(?:directions|how to (?:get|find)|where (?:we|to find|you|are we)|find us|address|location|parking|park)\b/],
@@ -114,7 +115,7 @@ const PARTS: [part: string, match: RegExp][] = [
 ];
 
 const TYPE: Record<string, BlockType> = {
-  footer: "footer", hero: "hero", faq: "faq", form: "form", prices: "prices", video: "video", button: "button",
+  footer: "footer", hero: "hero", faq: "faq", form: "form", prices: "prices", video: "video", button: "button", review: "review",
   gallery: "gallery", image: "image", cards: "features", spacer: "spacer", about: "text", text: "text", heading: "heading",
 };
 
@@ -172,7 +173,7 @@ export function hear(
       return blocks.find((b) => ["features", "prices"].includes(b.type) && /\bopen|hours|monday|saturday|sunday|lunch|closed\b/.test(wordsIn(b)));
     }
     if (part === "team") return blocks.find((b) => b.type === "features" && /team|staff|crew/.test(wordsIn(b)));
-    if (part === "reviews") return blocks.find((b) => /what people say|reviews?|testimonial/.test(wordsIn(b)));
+    if (part === "reviews") return blocks.find((b) => b.type !== "review" && /what people say|reviews?|testimonial/.test(wordsIn(b)));
     if (part === "directions") return blocks.find((b) => /find us|get here|address|park/.test(wordsIn(b)) && b.type !== "form");
     // One picture and several are the same thing to most people.
     if (part === "button") {
@@ -539,7 +540,7 @@ export function hear(
       if (seen.has(`moved${part}`)) continue;
       const other = beside && blockFor(beside.part);
       const place = other ? ` ${/below|under|after|near|next/.test(anchor![1]) ? "below" : "above"} #${other.id}` : /\bat the (?:very )?top\b/.test(piece) ? " at the top" : /\bat the (?:very )?bottom|at the end\b/.test(piece) ? " at the bottom" : "";
-      const asked: Record<string, string> = { hours: "opening hours", reviews: "a section about reviews", team: "a section about the team", directions: "a section about how to find us", about: "a section about us", faq: "questions", prices: "a menu", cards: "some cards", image: "a picture", spacer: "a spacer" };
+      const asked: Record<string, string> = { hours: "opening hours", reviews: "a section about reviews", team: "a section about the team", directions: "a section about how to find us", about: "a section about us", faq: "questions", prices: "a menu", cards: "some cards", image: "a picture", spacer: "a spacer", review: "a review us block" };
       const plain = !["hours", "reviews", "team", "directions", "about"].includes(part);
       once(`new${part}`, `add ${asked[part] ?? (TYPE[part] ? `a ${{ form: "contact form", gallery: "gallery", video: "video", button: "button", footer: "footer", text: "text" }[TYPE[part] as "form"] ?? TYPE[part]}` : part)}${plain ? place : ""}`);
       // What follows is the questions: "people ask about parking, allergies, dogs".
@@ -573,9 +574,9 @@ export function hear(
   if (times && (part === "hours" || (/\b(?:shut|closed?|open)\b/.test(text) && /\b(?:\w+days?|\d+|lunch|dinner|weekends?)\b/.test(text)))) {
     return { acts: [{ do: "say", say: "Here are your times. Click them on the page and type the new ones.", show: times.id }] };
   }
-  const name: Record<string, string> = { hero: "top section", headline: "headline", subtitle: "subtitle", hours: "opening hours", image: "picture", about: "text", faq: "questions", form: "contact form", prices: "price list", team: "team", reviews: "reviews", directions: "directions" };
+  const name: Record<string, string> = { hero: "top section", headline: "headline", subtitle: "subtitle", hours: "opening hours", image: "picture", about: "text", faq: "questions", form: "contact form", prices: "price list", team: "team", reviews: "reviews", review: "review us block", directions: "directions" };
   if (part && !target) {
-    const label = { hours: "opening hours", team: "a team section", reviews: "reviews", directions: "a section about how to find us", form: "a contact form", faq: "questions people ask", prices: "a price list", about: "a section about us", gallery: "a gallery" }[part] ?? `a ${part}`;
+    const label = { hours: "opening hours", team: "a team section", reviews: "reviews", directions: "a section about how to find us", form: "a contact form", faq: "questions people ask", prices: "a price list", about: "a section about us", gallery: "a gallery", review: "a review us block" }[part] ?? `a ${part}`;
     return { acts, options: [`Add ${label}`] };
   }
   if (part && target) {

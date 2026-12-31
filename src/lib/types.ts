@@ -9,6 +9,7 @@ export type BlockType =
   | "gallery"
   | "prices"
   | "faq"
+  | "review"
   | "video"
   | "form"
   | "spacer"

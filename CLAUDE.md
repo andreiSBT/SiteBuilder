@@ -47,7 +47,7 @@ Then `exportHtml(site)` to a file and screenshot it headlessly:
 
 ```
 src/lib/types.ts      Site → Page → Block, Theme, BlockDef, Field
-src/lib/blocks.ts     the fourteen block types: fields, defaults, toHtml
+src/lib/blocks.ts     the fifteen block types: fields, defaults, toHtml
 src/lib/render.ts     siteCss / exportHtml / previewHtml
 src/lib/bands.ts      what's behind a block, and which colours can be read on it
 src/lib/sanitize.ts   sanitizeRich — the load-bearing safety boundary

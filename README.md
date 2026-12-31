@@ -431,6 +431,11 @@ block does a menu, or opening hours.
 editor they're always open and aren't really `<details>`, because pressing space in the
 question would shut it on whoever was typing.
 
+**Review us** — five stars, a line asking, and a button for each place people can leave a review:
+Google, Tripadvisor, wherever you are. The stars go where the first button goes, because people press
+them. They don't ask how many first and send the unhappy ones somewhere quieter: Google forbids that, and
+it isn't honest. It only asks. To *show* what people have said, use a feature grid, or tell Blocky "add reviews".
+
 **Videos** — a picture that links to the video, not a player. Published pages are sandboxed,
 and the players refuse to run in one. YouTube addresses bring their own picture.
 

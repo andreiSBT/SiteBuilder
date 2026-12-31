@@ -265,6 +265,16 @@ summary.faq__q { cursor: pointer; }
 [open] > .faq__q::after { content: "\u2212"; }
 .faq__a { padding-bottom: 16px; color: var(--muted); }
 
+.review--center { text-align: center; }
+.review--right { text-align: right; }
+.stars-link { text-decoration: none; }
+.stars { display: inline-block; margin: 0 -4px 10px 0; color: #f0a500; font-size: 34px; line-height: 1; letter-spacing: 4px; }
+.stars--accent { color: var(--accent); }
+.review__links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.review__links .btn { margin: 0; }
+.review--center .review__links { justify-content: center; }
+.review--right .review__links { justify-content: flex-end; }
+
 .video { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 22%, #111); text-decoration: none; }
 .video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .video__play { position: relative; display: grid; place-items: center; width: 68px; height: 68px; padding-left: 5px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 24px; transition: transform .15s ease; }
@@ -1008,8 +1018,10 @@ ${siteCss(site)}${night === "always" ? nightCss(night) : ""}${night === "button"
 [data-edit]:focus {
   outline: none;
   box-shadow: 0 0 0 2px var(--accent);
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
+/* Nor the tint, for the same reason: it left white words on white while you typed. */
+[data-edit]:not(.btn):focus { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.btn[data-edit]:focus { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
 </style>
 </head>
 <body>

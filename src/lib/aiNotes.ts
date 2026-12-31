@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BACKS, DESIGN, PHOTOS, MAX_BLOCKS, MAX_NEW, MAX_PAGES, blockFrom, catalogue, FONTS, freshBlock, jsonIn, siteToAiPage, themeFrom, toWords, WRITING, type AiItem, type AiPage } from "./aiPage";
+import { BACKS, DESIGN, HAS_LINKS, PHOTOS, MAX_BLOCKS, MAX_NEW, MAX_PAGES, blockFrom, catalogue, FONTS, freshBlock, jsonIn, siteToAiPage, themeFrom, toWords, WRITING, type AiItem, type AiPage } from "./aiPage";
 import { CANNOT, KNOWS, MAP, WINDOWS, type Window } from "./blockyKnows";
 import { dressed } from "./finish";
 import { renamePage, withoutPage } from "./pages";
@@ -34,6 +34,7 @@ const NAMED: Record<BlockType, RegExp> = {
   gallery: /\b(gallery|photos|pictures|pics|images)\b/i,
   prices: /\b(prices?|menu|costs?|hours|times?|timetable)\b/i,
   faq: /\b(faqs?|questions?|answers?)\b/i,
+  review: /\b(reviews?|stars?|ratings?|google|tripadvisor|trustpilot)\b/i,
   video: /\b(videos?|youtube)\b/i,
   form: /\b(forms?|contact|message|enquir\w+)\b/i,
   spacer: /\b(spacer|gap|space|line|divider)\b/i,
@@ -346,8 +347,8 @@ const cardFrom = (given: Record<string, unknown>, was?: Card): Card => {
   return { icon: word("icon"), title: word("title"), body: word("body"), price: word("price"), photo: word("photo") };
 };
 
-/** Where a block keeps what Claude calls its cards. A footer's are its links. */
-const listOf = (type: BlockType) => (type === "footer" ? "links" : "items");
+/** Where a block keeps what Claude calls its cards. */
+const listOf = (type: BlockType) => (HAS_LINKS.has(type) ? "links" : "items");
 
 /** The cards after a change, with any that weren't mentioned exactly as they were. */
 function cardsAfter(block: Block, sent: AiItem, given: unknown): unknown[] | undefined {
