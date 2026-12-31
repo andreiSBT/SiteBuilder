@@ -28,7 +28,9 @@ const BARE_FILE = /^[^/?#]+\.(html?|php|aspx?|pdf|txt|md|css|js|json|xml|csv|zip
  * Anything carrying a scheme we don't trust (javascript:, data:) becomes "#".
  */
 export function normalizeUrl(value: unknown): string {
-  const raw = String(value ?? "").trim();
+  // Browsers skip control characters in a link, so "java\nscript:" runs. They have to go
+  // before anything looks for a scheme.
+  const raw = String(value ?? "").replace(/[\u0000-\u001f\u007f]+/g, "").trim();
   if (raw === "") return "";
   // Fragments and relative paths are already fine.
   if (/^([#/]|\.\.?\/)/.test(raw)) return raw;

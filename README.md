@@ -509,7 +509,10 @@ existing link fills the panel in, so you can retarget it, restyle it, or **Remov
 This meant teaching `sanitizeRich()` about `<a>`, which is the one part of this app where a
 mistake is a security hole rather than a wonky margin. It takes `href` and nothing else,
 through a `safeHref()` that strips control characters *before* testing the scheme — so
-`java\nscript:alert(1)`, which browsers are perfectly happy to follow, is not a link. Only
+`java\nscript:alert(1)`, which browsers are perfectly happy to follow, is not a link. It
+reads entities before that, because `javascript&#58;alert(1)` has no scheme until a browser
+turns `&#58;` into a colon. That one used to get through. Now every `&` is escaped on the
+way out, so the browser reads exactly the address that was checked. Only
 `http`, `https`, `mailto` and `tel` are allowed, alongside fragments and relative paths.
 The only class permitted is `link-btn`, from an allowlist of exactly one. Every `onclick`,
 every `data:` URL, and every attempt to close the attribute early ends up as plain words.
@@ -1222,6 +1225,7 @@ running.
 | `me@example.com` | `mailto:me@example.com` |
 | `about.html`, `menu.pdf` | left alone (a file next to this one) |
 | `#about`, `/about`, `./x` | left alone |
+| `java⏎script:`, or any other control character inside | taken out first, then judged as below |
 | `javascript:`, `data:`, anything else with a scheme | `#` — refused |
 
 Only `http`, `https`, `mailto` and `tel` schemes are ever allowed through. The rule that

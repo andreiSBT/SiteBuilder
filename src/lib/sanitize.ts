@@ -90,6 +90,23 @@ const LINK_CLASSES = new Set(["link-btn"]);
 const SAFE_HREF_SCHEME = /^(https?|mailto|tel):/i;
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
+/** The named entities worth reading in a link. Any other comes out as the plain letters it's made of. */
+const ENTITIES: Record<string, string> = {
+  amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: "\u00a0", colon: ":", Tab: "\t", NewLine: "\n",
+};
+
+/**
+ * What a browser would read in an attribute, going over it once as a browser does.
+ * It doesn't wait for the ";" after a number, so neither does this.
+ */
+function decodeEntities(value: string): string {
+  return value.replace(/&(?:#x([0-9a-f]+);?|#(\d+);?|([a-z]+);)/gi, (whole, hex, dec, name) => {
+    if (name) return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : whole;
+    const code = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
+  });
+}
+
 /**
  * A link target that can't run anything.
  *
@@ -99,9 +116,10 @@ const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
  * won't vouch for, and the tag is then dropped while its words stay.
  */
 function safeHref(raw: string): string | null {
-  // Control characters and newlines first: "java\nscript:alert(1)" is a link
-  // the browser is perfectly happy to follow.
-  const href = raw.replace(/[\u0000-\u001f\u007f\s]+/g, "").trim();
+  // Entities first: "javascript&#58;alert(1)" has no scheme until a browser reads it.
+  // Then control characters and newlines: "java\nscript:alert(1)" is a link the
+  // browser is perfectly happy to follow.
+  const href = decodeEntities(raw).replace(/[\u0000-\u001f\u007f\s]+/g, "").trim();
   if (!href) return null;
   if (/^([#/]|\.\.?\/)/.test(href) || !HAS_SCHEME.test(href)) {
     // A fragment, a path, or a bare name like "about.html".
@@ -110,10 +128,14 @@ function safeHref(raw: string): string | null {
   return SAFE_HREF_SCHEME.test(href) ? escapeAttr(href) : null;
 }
 
-/** Quotes and angle brackets can't be allowed to end the attribute early. */
+/**
+ * Quotes and angle brackets can't be allowed to end the attribute early. Every "&" is
+ * escaped too, even in what looks like an entity, so a browser reads back exactly the
+ * address that was checked, and not one that an entity turns into something else.
+ */
 function escapeAttr(value: string): string {
   return value
-    .replace(/&(?!(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);)/gi, "&amp;")
+    .replace(/&/g, "&amp;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;")
     .replace(/</g, "&lt;")
