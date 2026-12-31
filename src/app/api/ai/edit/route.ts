@@ -1,6 +1,6 @@
 import { jsonError } from "@/lib/publishShared";
 import { AiPageSchema } from "@/lib/aiPage";
-import { changesFrom, promptFor, showMore, shownFor, siteNotes, withLanguage, type Sheet } from "@/lib/aiNotes";
+import { changesFrom, pagesMissed, promptFor, showMore, shownFor, siteNotes, withLanguage, type Sheet } from "@/lib/aiNotes";
 import { AVAILABLE, ClaudeError, withClaude } from "@/lib/askClaude";
 
 /**
@@ -79,16 +79,19 @@ export async function POST(request: Request) {
   const system = promptFor(page, instruction);
 
   return withClaude(request, async (ask) => {
-    const put = async () => {
+    const put = async (more = "") => {
       const notes = siteNotes(open, sheets, page, shown);
       if (notes.length > MAX_NOTES) throw new ClaudeError("That's a lot of words to change at once. Try it one part at a time.", 400);
-      const question = `${notes}\n\n${around}`;
+      const question = `${notes}\n\n${around}${more && `\n\n${more}`}`;
       const changes = changesFrom(await ask(system, question)) ?? changesFrom(await ask(system, question));
       if (!changes) throw new ClaudeError("That came back muddled. Try again.", 502);
       return changes;
     };
     let changes = await put();
     if (showMore(changes, open, sheets, shown)) changes = await put();
+    const missed = pagesMissed(changes, instruction, open, sheets);
+    // Some of the pages is still better than an apology.
+    if (missed) changes = await put(missed).catch(() => changes);
     return Response.json({ changes: withLanguage(changes, instruction, sheets.length) });
   });
 }

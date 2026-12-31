@@ -139,6 +139,7 @@ Answer with only JSON, only what changes, leaving out any part you don't need:
 {"set":{"2":{"text":"new words","look":{"align":"center"}}},"add":[{"after":3,"type":"text","text":"…"}],"drop":[4],"move":{"5":1},"theme":{"accent":"#rrggbb"},"title":"site name","pages":{"new":[{"name":"Menu","blocks":[{"type":"heading","text":"…"}]}],"rename":{"about":"Our story"},"drop":["old"],"order":["home","menu"],"open":"menu"},"settings":{"icon":"🍞"},"button":"publish","say":"one short sentence"}
 - Numbers are blocks on the open page. "after":0 is the top; "move":{"5":1} puts block 5 after block 1
 - Blocks on another page are "slug/number": "set":{"menu/2":{…}}, "drop":["menu/3"], "add":[{"page":"menu","after":2,…}]. "move":{"5":"menu/0"} takes block 5 to the top of that page
+- The same new block on every page: write it once, with "page":"*". "after":0 is the top of each, leave "after" out for the end
 - Pages you've only had the block types of: to change what's on one, answer only {"read":["menu"]} and you'll get its words
 - cards: a full list replaces them, {"2":{"price":"£4"},"3":null,"+":[{"title":"…"}]} changes the 2nd, removes the 3rd, adds one
 - ${CUT} means there's more you weren't shown. To reword one of those, answer only {"read":[3]} and you'll get it all
@@ -148,7 +149,7 @@ Answer with only JSON, only what changes, leaving out any part you don't need:
 - Translating the site is three things: "set" for every block on every page, "pages":{"rename":…} for every page's name, and "settings":{"lang":…}. One page only? Just its blocks
 - button: you can't open windows, publish, save or see visitors yourself. Say where it is and give them a button to it: ${Object.keys(WINDOWS).join("|")}
 - Change only what was asked for. Vague? Make the smallest change that would please. "Nicer"? Do it properly: theme and looks together
-- Several things asked? Do every one, in this answer: there is no later. Something for every page? One "add" or "set" for each, the open one and the others. Never say you did something that isn't in the JSON. "this" or "it" is the selected block, or what you last talked about
+- Several things asked? Do every one, in this answer: there is no later. Something for every page? One "add" with "page":"*", or a "set" for each, the open one and the others. Never say you did something that isn't in the JSON. "this" or "it" is the selected block, or what you last talked about
 - say: under 25 words. What you changed, or the answer if it was a question, with nothing else in the JSON but a button. Can't be done with these blocks? Say so and offer the nearest thing. Not sure how the app works? Say you're not sure
 
 For example, on a page with 1 hero, 2 features, 3 form, 4 footer:
@@ -225,6 +226,9 @@ export function withLanguage(changes: Changes, said: string, pages: number): Cha
   return lang ? { ...changes, settings: { ...changes.settings, lang } } : changes;
 }
 
+/** Instead of a page's address: all of them. No address can have a star in it. */
+const EVERYWHERE = "*";
+
 const slugIn = (value: unknown) => String(value).trim().toLowerCase().replace(/^#/, "");
 
 /** Which page and which block, counting from 1. A page by itself is block 0. */
@@ -264,6 +268,26 @@ export function showMore(changes: Changes, open: string, sheets: Sheet[], shown:
   changes.drop?.forEach((ref) => show(ref, false));
   Object.keys(changes.move ?? {}).forEach((ref) => show(ref, false));
   return more;
+}
+
+/**
+ * What to say when a request for every page only got an answer for some of them.
+ *
+ * It writes the first, stops, and says it did them all. Asking again costs a
+ * little, so it's only for an answer that puts words on some pages and not others.
+ */
+export function pagesMissed(changes: Changes, said: string, open: string, sheets: Sheet[]): string {
+  if (!EVERY_PAGE.test(said) || !(changes.add?.length || Object.keys(changes.set ?? {}).length)) return "";
+  if (changes.add?.some(({ page }) => page === EVERYWHERE)) return "";
+  const done = new Set([
+    ...(changes.add ?? []).map(({ page }) => (page === undefined ? open : slugIn(page))),
+    ...[...Object.keys(changes.set ?? {}), ...(changes.drop ?? [])].map((ref) => refTo(ref, open)?.slug),
+    ...(changes.pages?.drop ?? []).map(slugIn),
+  ]);
+  const missed = sheets.filter(({ slug }) => !done.has(slug) && !(slug === open && /\bother\b/i.test(said)));
+  return missed.length
+    ? `You just answered this with changes to ${[...done].map((slug) => `#${slug}`).join(", ")} and nothing on ${missed.map(({ slug }) => `#${slug}`).join(", ")}. If the request is for those too, answer again with every page in it. If it isn't, give the same answer again.`
+    : "";
 }
 
 const PLAIN = ["heading", "subheading", "text", "buttonText", "title", "alt", "caption"] as const;
@@ -414,13 +438,29 @@ export function applyChanges(site: Site, pageId: string, changes: Changes): Site
     const [moving] = list.splice(at, 1);
     placeAfter(moving, target.page, target.n);
   }
+  /** After everything but the footer. */
+  const endOf = (page: string, block: Block) => {
+    const blocks = was.get(page)!;
+    return blocks.at(-1)?.type === "footer" && block.type !== "footer" ? blocks.length - 1 : blocks.length;
+  };
   // Backwards, so several after the same block come out in the order given.
   for (const given of (changes.add ?? []).slice(0, MAX_NEW).reverse()) {
+    if (given.page === EVERYWHERE) {
+      for (const page of next.pages) {
+        // Made afresh for each, or two pages would share a block and its id.
+        const block = blockIn(given, blockFrom);
+        const has = was.get(page.id)!.some((b) => b.type === block?.type);
+        // A page has one footer, and a page it just wrote may have this already.
+        if (!block || (has && (block.type === "footer" || !site.pages.includes(page)))) continue;
+        // Only the top is the same place on every page.
+        placeAfter(block, page.id, given.after === 0 ? 0 : endOf(page.id, block));
+      }
+      continue;
+    }
     const block = blockIn(given, blockFrom);
     const page = given.page === undefined ? open : pageAt(slugIn(given.page));
     if (!block || !page) continue;
-    const blocks = was.get(page.id)!;
-    const last = blocks.at(-1)?.type === "footer" && block.type !== "footer" ? blocks.length - 1 : blocks.length;
+    const last = endOf(page.id, block);
     const after = given.after === undefined ? last : (refTo(given.after, page.slug)?.n ?? last);
     placeAfter(block, page.id, after);
   }

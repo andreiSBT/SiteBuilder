@@ -124,6 +124,15 @@ footer: it saw the small print above them and said, truthfully, that there was n
 go along now as the footer's cards, and so does a video's address. A new kind of list in a block needs
 adding to `siteToAiPage()`, `toWords()` and `listOf()`.
 
+Asked for something on every page, it would write the block for the open one, stop, and say it had done
+them all. So it can write a block once, with `"page":"*"`, and `applyChanges()` puts one on each. If an
+answer still leaves pages out, `pagesMissed()` tells it which and it's asked once more.
+
+"Claude couldn't do that one" turned out, some of the time, to be Canva. `tools: []` takes away the
+tools that come with the Agent SDK, but not the connectors on the login it's using, and on a machine
+signed in to claude.ai those joined in whenever they loaded fast enough: fifty thousand tokens more, and
+now and then it tried to use one instead of answering. `strictMcpConfig` keeps them out.
+
 ### On your subscription, not an API key
 
 A **Claude Pro or Max plan doesn't include the API** — the API is billed separately

@@ -34,6 +34,10 @@ async function ask(systemPrompt: string, prompt: string): Promise<{ text: string
       systemPrompt,
       // `tools`, not `allowedTools`: that one only says which run without asking.
       tools: [],
+      // Nor are those all of them: the connectors on the login this uses, like Canva,
+      // joined in whenever they loaded fast enough. That was fifty thousand
+      // tokens more, and it would reach for one instead of answering.
+      strictMcpConfig: true,
       maxTurns: 1,
       // It thinks before answering whether or not it's told to, and that's paid for
       // by the word. Asked to keep it short, it spends about half as much.
