@@ -61,6 +61,9 @@ src/lib/dragBlocks.ts       ditto — dragging blocks up and down the page
 src/lib/dropPictures.ts     ditto — dropping a picture file on the page
 src/lib/boxHandles.ts       ditto — dragging a button anywhere, to any size
 src/lib/pictureHandles.ts   ditto — dragging a picture bigger or smaller
+src/lib/shelf.ts      pictures somebody has looked at, for Blocky and Claude to choose from by name
+src/lib/finish.ts     last touches on a site just written: big type, buttons, footers
+src/lib/blockyDesigns.ts    colours and pictures for each sort of site Blocky writes
 src/lib/aiNotes.ts    what Claude is told about a page, and carrying out its answer
 src/lib/translating.ts what a translation left out, so it can be asked for
 src/lib/pages.ts       renaming and deleting a page, for the editor and Blocky alike
@@ -177,6 +180,10 @@ of it will do the wrong thing confidently. `blockyHears.ts` is the looser one, f
 Claude: it turns clues into requests `blocky.ts` knows. Try changes to it on messy, lower-case messages. What Claude is told about blocks is generated from
 `BLOCKS`, so a new option needs nothing, but a new block needs a line in `WORDS` in `aiPage.ts`.
 If the app changes, change what `blockyKnows.ts` says about it.
+
+Neither of them can see a picture, so neither may use one nobody has looked at: they pick a name from
+`shelf.ts`. Look at a picture before adding it there. What can be worked out without seeing the page
+(sizes, where a button goes, the footer) belongs in `finish.ts`, not in the prompt.
 
 Two routes — `api/ai/page` (write a site from a description) and `api/ai/edit` (change the
 site, starting from the page on screen). Both use `@anthropic-ai/claude-agent-sdk`, **not** the API SDK: a Pro or

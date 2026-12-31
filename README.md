@@ -44,9 +44,32 @@ all the photos" as "delete all the photos", and did. A word that's only a differ
 one it knows is left alone now.
 
 `src/lib/blockyWrites.ts` is where its words come from. It works out what sort of site this is
-from sixteen it knows, and has a few decent things to say about each. Sentences you wrote
+from the ones it knows, and has a few decent things to say about each. Sentences you wrote
 yourself go in as they are. It states nothing it can't know, like a year or an award, and it
 won't make up a customer's review: it leaves a gap and tells you.
+
+### Building a whole site
+
+"Make a website for a bakery called Olive & Rye", on the home page or in the chat, gets a finished
+site: a few pages, its own colours, pictures, and buttons that go somewhere. "A page for" gets one page.
+Claude writes it when there's a Claude, for about a third of a cent, and Blocky does when there isn't.
+In the editor it takes the place of the one page that's there, and **Undo** brings that back. A site
+with more pages than that is somebody's work, so only the page on screen is ever started again.
+
+It used to be the same eight blocks down one white page. Claude had been told to stay away from pictures,
+for a good reason: it can't see them, and the stand-ins were random landscapes. So now there's a shelf
+(`src/lib/shelf.ts`) of about 130 that were each looked at first, all free to use, and both of
+them choose by name. A surf school gets a wave. If nothing on it suits, Claude is told to use none.
+
+What makes it look designed is mostly rules that need no judgement, so they're code and cost no words.
+`src/lib/finish.ts` makes a short headline enormous and a long one less so, sends a button with nowhere to go
+to the page with the form, gives every page the same footer, and puts some colour on a page with none.
+It only touches sites that have just been written. Words a block came with, like "a short sentence that tells people what this
+site is about", were turning up on finished pages whenever Claude left a subtitle out on purpose.
+`UNSAID` in `aiPage.ts` is what stops that.
+
+Blocky's own designs are in `src/lib/blockyDesigns.ts`, with three ways of arranging each. Some sorts come in
+two, because a robotics club that opens with a rugby scrum is worse than one with no picture.
 
 ### The half that is
 

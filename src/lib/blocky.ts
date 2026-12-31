@@ -1,7 +1,8 @@
 import { BLOCKS, esc, FONT_OPTIONS } from "./blocks";
 import { hear, plainly, type Act } from "./blockyHears";
 import { ABOUT_ME, CANNOT, KNOWS, type Window } from "./blockyKnows";
-import { briefOf, readBrief, writeBlock, writeProps, writeSite, writeTopic, type Brief } from "./blockyWrites";
+import { briefOf, onePage, readBrief, writeBlock, writeProps, writeSite, writeTopic, type Brief } from "./blockyWrites";
+import { inPlaceOf } from "./finish";
 import { pictureAsked, type PictureSearch } from "./findPictures";
 import { richToText, sanitizeRich } from "./sanitize";
 import { renamePage, withoutPage } from "./pages";
@@ -46,6 +47,8 @@ export type Answer = {
   missed: string[];
   /** Things they might have meant, to choose from. */
   options?: string[];
+  /** A whole site to have written, described the way the home page's box would be. */
+  build?: string;
   /** Pictures to look for on the web, and show them to choose from. */
   find?: PictureSearch;
 };
@@ -131,8 +134,19 @@ const RULES = {
   ink: whole(`(?:make|turn|colou?r|paint|change|set) ${THE}(headline|main title|subtitle|headings?|text|title)(?: colou?r)?(?: (?:to|into|in|be))? (${COLOUR}|white)`),
   words: whole(`(?:change|set|make|turn) ${THE}(headline|main title|subtitle|heading|button(?: text)?|footer|text)(?: (?:to|say|to say|into|read))* [\"“'](.+)[\"”']|(?:change|set) ${THE}(headline|main title|subtitle|button text|footer) to (.+)`),
   another: whole(`(?:re-?write|re-?word|re-?do|improve|change|try another|write|give me (?:a |an )?(?:new|another|different)|another|new|write (?:a )?(?:new|better|another|other)) ?(?:me )?(?:a )?(?:new |better |another |other )?${THE}(headline|main title|subtitle|text|words|paragraph|writing|cards|questions)`),
-  page: /^(?:make|build|create|write|design)(?: me)? (?:a |an |the |my |this |whole |new )*(?:site|website|web ?page|page|homepage) (?:for|about|of) .+/i,
+  page: /^(?:make|build|create|write|design|i want|i need|we need|give me)(?: me| us)? (?:(?:a|an|the|my|our|this|whole|new|nice|beautiful|great|good|cool|amazing|stunning|modern|simple|proper|professional|real|full|complete|bold|single|one[- ]page|big|little|small) )*(?:web ?site|site|web ?page|page|homepage) (?:for|about|of) .+/i,
+  /** "A bakery website", the other way round. */
+  sort: /^(?:make|build|create|write|design|i want|i need|we need)(?: me| us)? (?:a|an) (?:(?:new|nice|beautiful|great|good|cool|amazing|stunning|modern|simple|proper|professional|real|full|complete|bold|big|little|small) )*(?!(?:better|different|nicer|separate|second|other|whole|dark|darker|light)\b)((?:(?!(?:for|on|in|to|of|from|with|about|my|the|this|our)\b)[\w&'-]+ ){1,3})(?:web ?site|site)$/i,
+  /** A website, and no word of what for. */
+  bare: /^(?:make|build|create|write|design|i want|i need|we need)(?: me| us)? (?:a|an) (?:(?:new|whole|full|entire|complete|nice|beautiful|great|good|cool) )*(?:web ?site|site)$/i,
 };
+
+/** What a whole site was asked for, or nothing if it wasn't one. */
+function siteAsked(text: string): string | null {
+  if (RULES.page.test(text)) return text;
+  const sort = RULES.sort.exec(text);
+  return sort ? `A website for a ${sort[1].trim()}` : null;
+}
 
 const PLEASE = /^(?:(?:please|hey|hi|ok|okay|now|just|also|then|and|so|blocky|can you|could you|would you|will you|can we|let's|i want you to|i'd like you to|i would like you to)[\s,]+)+/i;
 
@@ -269,21 +283,23 @@ function step(asked: Asked, text: string, brief: Brief): Step | null {
   if (RULES.thanks.test(text)) return { say: "Happy to help. What's next?" };
   if (RULES.who.test(text)) return { say: ABOUT_ME };
   if (RULES.undo.test(text)) return { say: "Put back.", undo: true };
+  if (RULES.bare.test(text)) return { say: "Happily. What's it for? Say “make a website for a bakery called Olive & Rye”, and the more you tell me, the more it sounds like you." };
   if (isQuestion(text)) {
     const known = KNOWS.find((k) => k.ask.test(text));
     return known ? { say: known.say, open: known.open } : null;
   }
 
-  if (RULES.page.test(text)) {
+  const wants = siteAsked(text);
+  if (wants) {
     if (canAsk) return null;
-    const written = writeSite(text, n);
-    const next = withBlocks(written.pages[0].blocks);
-    const untitled = /^(?:my new site|untitled)?$/i.test(site.title.trim());
+    // More than one page is a site somebody has made, so only the one on screen is started again.
+    const alone = site.pages.length === 1;
+    const written = writeSite(wants, n, !alone || onePage(wants));
     return {
       say: blocks.length
-        ? "I started the page again for that. If you wanted the old one, Undo brings all of it back."
-        : "Here's a first go. I guessed the details, so read it through and change whatever isn't right.",
-      site: { ...next, title: untitled ? written.title : site.title, theme: { ...site.theme, ...(site.pages.length === 1 ? written.theme : {}) } },
+        ? "I started again for that. If you wanted the old one, Undo brings all of it back."
+        : `Here's a first go${written.pages.length > 1 ? `, with ${written.pages.length} pages in the menu` : ""}. I guessed the details, so read it through and change whatever isn't right. To swap a picture, click it and ask me to find another.`,
+      site: alone ? inPlaceOf(site, written) : withBlocks(written.pages[0].blocks),
       show: written.pages[0].blocks[0].id,
     };
   }
@@ -729,6 +745,12 @@ export function askBlocky(asked: Asked): Answer {
   if (asked.lastText && /^(?:(?:and |do (?:it|that) |even |a bit |once |try |one )*(?:again|more|another(?: one)?|once more|keep going)|(?:a bit |even )more)$/i.test(text)) {
     return askBlocky({ ...asked, text: asked.lastText, lastText: null });
   }
+
+  // Claude can write one from nothing, which is a different job from changing one.
+  // It's only for a site with nothing to lose: one page, which Undo brings back, or all of them empty.
+  const { pages } = asked.site;
+  const wanted = asked.canAsk && (pages.length === 1 || pages.every((p) => !p.blocks.length)) && siteAsked(text);
+  if (wanted) return { say: "", build: wanted, missed: [] };
 
   const paged = pageStep(asked, text);
   if (paged) return { ...paged, missed: [] };

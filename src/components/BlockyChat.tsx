@@ -4,13 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { applyChanges, pageToOpen } from "@/lib/aiNotes";
 import { siteToAiPage } from "@/lib/aiPage";
 import { askBlocky } from "@/lib/blocky";
-import { anyNumber } from "@/lib/blockyWrites";
+import { anyNumber, writeSite } from "@/lib/blockyWrites";
 import { WINDOWS, type Window } from "@/lib/blockyKnows";
 import { blockDef } from "@/lib/blocks";
 import { checkNewLinks, newLinks } from "@/lib/checkLink";
+import { inPlaceOf } from "@/lib/finish";
 import { fetchPicture, searchPictures, withPicture, type Found, type PictureSearch } from "@/lib/findPictures";
 import { mergeChange } from "@/lib/merge";
 import { keepPicture } from "@/lib/pastedPicture";
+import { migrate } from "@/lib/site";
 import type { Block, Site } from "@/lib/types";
 import BlockyFace from "./BlockyFace";
 import { useClaude } from "./useClaude";
@@ -53,7 +55,7 @@ function aboutSite(site: Site, published: boolean): string {
 /** Things worth asking for on this page, rather than the same four every time. */
 function ideasFor(blocks: Block[], claude: boolean, pages: number): string[] {
   if (blocks.length === 0) {
-    return ["Write a page for a small bakery", "Write a page for my band", "Write a page for a yoga studio"];
+    return ["Make a website for a small bakery", "Make a website for my band", "Make a page for a yoga studio"];
   }
   const has = (type: Block["type"]) => blocks.some((b) => b.type === type);
   return [
@@ -196,6 +198,38 @@ export default function BlockyChat({
     }
   };
 
+  /** Have Claude write a whole site. Blocky does it if Claude can't, the same as on the home page. */
+  const build = async (wanted: string) => {
+    setBusy(true);
+    let fresh: Site | null = null;
+    let say = "";
+    try {
+      const response = await fetch("/api/ai/page", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: wanted }),
+      });
+      if (response.ok) {
+        const data = await response.json();
+        fresh = migrate(data.site);
+        say = typeof data.reply === "string" ? data.reply.trim() : "";
+      }
+    } catch {
+      // Not getting through is no reason to come back with nothing.
+    }
+    try {
+      const { kept, note } = await checked(inPlaceOf(site, fresh ?? migrate(writeSite(wanted, anyNumber()))));
+      const undo = change(site, kept);
+      const home = kept.pages[0];
+      if (home.id !== pageId) onPage(home.id);
+      if (home.blocks[0]) onShow(home.blocks[0].id, true);
+      last.current.id = home.blocks[0]?.id ?? null;
+      reply([say || "Here's a first go. Read it through and change whatever isn't right.", blocks.length > 0 && "It took the place of what was here, and Undo brings that back.", note].filter(Boolean).join(" "), undo);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const send = async (text: string) => {
     const said = text.trim();
     if (!said || busy) return;
@@ -211,6 +245,7 @@ export default function BlockyChat({
       reply(latest ? "Put back, apart from anything you've changed yourself." : "I haven't changed anything yet. Ctrl+Z, or ⌘Z on a Mac, takes back your own changes.");
       return;
     }
+    if (own.build) return build(own.build);
     if (own.find) {
       // Whatever else was asked for in the same breath.
       const undo = own.site ? change(site, own.site) : undefined;

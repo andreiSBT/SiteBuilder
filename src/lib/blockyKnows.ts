@@ -69,6 +69,10 @@ export const CANNOT: { ask: RegExp; say: string }[] = [
 
 export const KNOWS: { ask: RegExp; say: string; open?: Window }[] = [
   {
+    ask: /\b(?:(?:can|do|could|will) you (?:make|build|write|design|do) (?:me )?(?:a |an |the )?(?:whole |full |entire |complete )*(?:web ?)?sites?|(?:make|build) a whole (?:web ?)?site)\b/i,
+    say: "Yes. Say “make a website for a bakery called Olive & Rye” and I'll build the whole thing: pages, words, colours and pictures. Say “a page for” if you only want one. The more you tell me, the more it sounds like you.",
+  },
+  {
     ask: /\b(publish|go(?:es)? live|live|online|(?:on|onto) the (?:internet|web|net)|out there|share (?:it|my|the)|web address|link to my)\b/i,
     say: "Press Publish at the top right. You get a short address straight away, and publishing again updates that same page.",
     open: "publish",

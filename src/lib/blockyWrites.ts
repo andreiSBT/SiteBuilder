@@ -1,7 +1,10 @@
+import { designFor } from "./blockyDesigns";
 import { DEFAULT_THEME, newBlock } from "./blocks";
+import { finished } from "./finish";
 import { richToText, sanitizeRich } from "./sanitize";
-import { newId } from "./site";
-import type { Block, BlockProps, BlockType, Site, Theme } from "./types";
+import { fromShelf } from "./shelf";
+import { newId, newPage } from "./site";
+import type { Block, BlockProps, BlockType, Page, Site, Theme } from "./types";
 
 /**
  * The words Blocky can write without asking anybody.
@@ -321,7 +324,7 @@ export function readBrief(text: string): Brief {
   const what = (first ?? "")
     .replace(LEAD, "")
     .replace(/^(?:a|an|the|my|our)\s+/i, "")
-    .replace(/\s+(?:called|named|in|near|where|that|which|who|with)\s.*$/i, "")
+    .replace(/[,\s]+(?:called|named|in|near|where|that|which|who|with)\s.*$/i, "")
     .trim();
   const said = rest
     .map((s) => s.trim().replace(/[.!?]+$/, ""))
@@ -329,9 +332,11 @@ export function readBrief(text: string): Brief {
     .map((s) => `${capital(s.replace(/\bi\b/g, "I"))}.`);
   // "my band, The Lamps"
   const after = first?.match(/,\s+((?:\p{Lu}[\p{L}\d'&-]*\s?)+)$/u)?.[1];
+  // An accountant called Bright Books isn't a bookshop. The name only counts if nothing else says.
+  const subject = subjectOf(called ? plain.replace(called, "") : plain);
   const fits = what.length > 1 && what.length <= 40;
   return {
-    subject: subjectOf(plain),
+    subject: subject === ANYTHING ? subjectOf(plain) : subject,
     name: (called ?? after ?? (fits ? what.replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase()) : "")).slice(0, 60),
     where: where ? ` in ${where}` : "",
     said,
@@ -447,32 +452,90 @@ export function writeTopic(topic: string, brief: Brief, n: number) {
 /** Which sorts of site have a price list worth showing without being asked. */
 const PRICED = new Set(["bakery", "restaurant", "cafe", "bar", "beauty", "fitness", "pets", "event"]);
 
-/** A whole page from one description. */
-export function writeSite(description: string, n: number): Site {
+/** Behind a block, by its name on the shelf. */
+const behind = (photo: string, shade = 45): BlockProps => ({ back: "photo", backPhoto: fromShelf(photo)?.src ?? "", backShade: shade });
+
+/** "A page for our club" is one page. "A website for a hotel" is a few. */
+export const onePage = (description: string) =>
+  /\b(?:one|single)[- ]page\b/i.test(description) || (/\b(?:web ?)?page\b/i.test(description) && !/\b(?:web ?)?sites?\b|\bpages\b/i.test(description));
+
+/**
+ * A whole site from one description.
+ *
+ * It used to be the same eight blocks down one white page, whatever it was for. Now each
+ * sort has its own colours and pictures, and there are three ways of arranging them.
+ */
+export function writeSite(description: string, n: number, single = onePage(description)): Site {
   const brief = readBrief(description);
   const { subject } = brief;
   const title = brief.name || "My New Site";
-  const dark = !!subject.theme.bg && subject.theme.bg === NIGHT.bg;
-  const hero = writeBlock("hero", brief, n);
-  const form = block("form", { text: "Send a message and we'll get back to you." });
-  const blocks: Block[] = [
-    { ...hero, props: { ...hero.props, style: dark ? "gradient" : pick(["tint", "gradient"], n), height: "tall", buttonShape: "pill" } },
-    writeBlock("heading", brief, n),
-    writeBlock("text", brief, n),
-    writeBlock("features", brief, n),
-    ...(subject.id === "photo"
-      ? [block("gallery", { title: "Recent work", shape: "photo" })]
-      : PRICED.has(subject.id)
-        ? [writeBlock("prices", brief, n)]
-        : []),
-    writeBlock("faq", brief, n),
-    form,
-    writeBlock("footer", brief, n),
-  ];
-  return {
-    title,
-    theme: { ...DEFAULT_THEME, ...subject.theme },
-    nav: true,
-    pages: [{ id: newId("page"), name: "Home", slug: "home", blocks }],
-  };
+  const design = designFor(subject.id, description);
+  const way = Math.abs(Math.floor(n)) % 3;
+  const priced = PRICED.has(subject.id);
+  const second = priced ? (design.prices ?? "Prices") : "Good to know";
+
+  const hero = { ...writeProps("hero", brief, n), ...(design.heads && { heading: pick(design.heads, n) }) };
+  const opening = block("hero", {
+    ...hero,
+    height: "screen",
+    align: way === 1 ? "center" : "left",
+    buttonSize: "large",
+    // "See the menu" goes to the menu. "Book a table" goes to the form.
+    buttonLink: priced && /^(?:see|come and look)/i.test(subject.button) ? "#second" : "#contact",
+    ...(way === 2 ? { back: "accent", height: "tall" } : behind(design.front, 50)),
+  });
+  const words = String(writeProps("text", brief, n).text);
+  const about = block("split", {
+    ...fromShelf(design.beside[0]),
+    heading: design.beside[1],
+    text: words,
+    edge: "yes",
+    side: way === 1 ? "right" : "left",
+    share: way === 2 ? 50 : 55,
+    back: way === 0 ? "accent" : "swap",
+  });
+  const cards = writeProps("features", brief, n);
+  const statements = block("features", {
+    ...cards,
+    ...(way === 1
+      ? { back: "soft", cardStyle: "plain" }
+      : { title: "", cardStyle: "plain", columns: "3", back: way === 0 ? "swap" : "none", items: (cards.items as BlockProps[]).map((card) => ({ ...card, icon: "" })) }),
+  });
+  const pictures = design.wall.pictures;
+  const wall = pictures.length
+    ? [
+        ...(design.wall.title ? [block("heading", { text: design.wall.title })] : []),
+        block("gallery", {
+          columns: String(pictures.length),
+          shape: "tall",
+          gap: 0,
+          edge: "yes",
+          captions: "over",
+          items: pictures.map(([photo, name, line]) => ({ ...fromShelf(photo), caption: `<strong>${name}</strong>${line && `<br>${line}`}` })),
+        }),
+      ]
+    : [];
+  // The front picture has to be somewhere, so with colour at the top it opens the page below it.
+  const picture = way === 2 ? [block("image", { ...fromShelf(design.front), shape: "wide", rounded: "no", width: 100 })] : [];
+  const middle = way === 0 ? [statements, about, ...wall] : way === 1 ? [about, ...wall, statements] : [...picture, statements, ...wall, about];
+
+  const prices = priced ? [writeBlock("prices", brief, n)] : [];
+  const faq = writeBlock("faq", brief, n);
+  const form = block("form", { heading: design.end[1], text: "Send a message and we'll get back to you.", back: single ? "none" : "swap" });
+  const footer = writeBlock("footer", brief, n);
+  const theme = { ...DEFAULT_THEME, ...subject.theme, maxWidth: 1100, spacing: 40, ...design.theme };
+  const home = (blocks: Block[]): Page => ({ id: newId("page"), name: "Home", slug: "home", blocks });
+
+  if (single) {
+    return finished({ title, theme, nav: true, pages: [home([opening, ...middle, ...prices, { ...faq, props: { ...faq.props, back: "soft" } }, form, footer])] });
+  }
+
+  const end = block("hero", { heading: design.end[1], subheading: "", height: "tall", align: "left", buttonText: /^see/i.test(subject.button) ? "Get in touch" : subject.button, buttonSize: "large", buttonLink: "#contact", ...behind(design.end[0], 40) });
+  const pages = [home([opening, ...middle, end, footer])];
+  const top = block("hero", { heading: priced ? subject.pricesTitle : "Questions people ask", subheading: "", buttonText: "", height: "tall", align: "left", ...behind(design.second) });
+  // The big words above already say what it's a list of.
+  pages.push(newPage(second, pages, [top, ...prices.map((b) => ({ ...b, props: { ...b.props, title: "" } })), { ...faq, props: { ...faq.props, back: priced ? "soft" : "none", title: priced ? faq.props.title : "" } }]));
+  pages.push(newPage("Contact", pages, [form]));
+  if (opening.props.buttonLink === "#second") opening.props.buttonLink = `#${pages[1].slug}`;
+  return finished({ title, theme, nav: true, pages });
 }

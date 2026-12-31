@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { BACK_KEYS } from "./bands";
 import { BLOCK_ORDER, BLOCKS, BOX_KEYS, DEFAULT_THEME, FONT_OPTIONS, boxKey, cleanTheme, newBlock } from "./blocks";
+import { finished } from "./finish";
 import { richToText, sanitizeRich } from "./sanitize";
+import { fromShelf, SHELF_LIST, shelfName } from "./shelf";
 import { newId, newPage } from "./site";
 import type { Block, BlockType, Field, Page, Site, Theme } from "./types";
 
@@ -32,12 +34,16 @@ const AiBlock = z.object({
         body: z.string().default(""),
         /** Price list only. */
         price: z.string().optional(),
+        /** Gallery only: which picture, by its name in `shelf.ts`. */
+        photo: z.string().optional(),
       })
     )
     .optional(),
   /** Image: what it shows, so a real picture can be dropped in later. */
   alt: z.string().optional(),
   caption: z.string().optional(),
+  /** A picture by its name in `shelf.ts`: the block's own, or what's behind it. */
+  photo: z.string().optional(),
   /** How it's laid out: the choices in the side panel. Checked by `cleanLook`. */
   look: z.record(z.string(), z.unknown()).optional(),
 });
@@ -177,6 +183,12 @@ export function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
       break;
     case "gallery":
       plain("title", item.title);
+      if (item.cards?.length) {
+        words.items = (trim ? item.cards.slice(0, 12) : item.cards).map((card) => ({
+          ...fromShelf(card.photo),
+          caption: sanitizeRich(cut([card.title && `<strong>${card.title}</strong>`, card.body].filter(Boolean).join("<br>"), 600)),
+        }));
+      }
       break;
     case "video":
       plain("caption", item.caption);
@@ -227,8 +239,25 @@ export function toWords(item: AiItem, trim: boolean): Record<string, unknown> {
     case "spacer":
       break;
   }
-  return { ...words, ...cleanLook(item.type, item.look) };
+  return { ...words, ...cleanLook(item.type, item.look), ...photoIn(item) };
 }
+
+/** The picture it chose, where that kind of block keeps one. */
+function photoIn(item: AiItem): Record<string, unknown> {
+  const picture = fromShelf(item.photo);
+  if (!picture || item.type === "gallery") return {};
+  if (item.type !== "image" && item.type !== "split") return { back: "photo", backPhoto: picture.src };
+  return { src: picture.src, ...(item.alt ? {} : { alt: picture.alt }) };
+}
+
+/** Words a block can do without. Left out on purpose, they'd come back as the example ones. */
+const UNSAID: Partial<Record<BlockType, string[]>> = {
+  hero: ["subheading", "buttonText"],
+  split: ["heading", "text", "buttonText"],
+  features: ["title"],
+  prices: ["title"],
+  faq: ["title"],
+};
 
 /** Claude writes the words; the builder still owns what a block actually is. */
 function toBlock(item: AiItem, trim: boolean): Block {
@@ -236,7 +265,7 @@ function toBlock(item: AiItem, trim: boolean): Block {
   const words = toWords(item, trim);
   // It can't see the page, and has written a paragraph in letters an inch high.
   if (trim) delete words.size;
-  return { ...block, props: { ...block.props, ...words } };
+  return { ...block, props: { ...block.props, ...Object.fromEntries((UNSAID[item.type] ?? []).map((key) => [key, ""])), ...words } };
 }
 
 /** A new one for a page that exists, so nothing in it is cut to length. */
@@ -245,11 +274,32 @@ export const blockFrom = (item: AiItem) => toBlock(item, false);
 /** One for a page that's new altogether. */
 export const freshBlock = (item: AiItem) => toBlock(item, true);
 
+/**
+ * One for a site that's new altogether, or nothing if it needed a picture and named
+ * one there isn't. A lake that's only there to fill a gap is how a robot club ends up by a lake.
+ */
+function sureBlock(item: AiItem): Block[] {
+  const block = freshBlock(item);
+  // Without any of its own it would have the example ones.
+  if (["features", "prices", "faq"].includes(item.type) && !item.cards?.length) return [];
+  if (item.type === "gallery") {
+    const items = (block.props.items as { src?: string }[]).filter((i) => shelfName(i.src));
+    return items.length > 1 ? [{ ...block, props: { ...block.props, items } }] : [];
+  }
+  if (item.type === "image" && !fromShelf(item.photo)) return [];
+  if (item.type === "split" && !fromShelf(item.photo)) {
+    const { heading, text, buttonText } = item;
+    return [freshBlock({ type: "hero", heading: heading ?? item.title, subheading: text, buttonText: buttonText ?? "", look: { ...item.look, height: "compact", style: "plain", align: "left" } })];
+  }
+  if (block.props.back === "photo" && !block.props.backPhoto) return [{ ...block, props: { ...block.props, back: "swap" } }];
+  return [block];
+}
+
 export const MAX_PAGES = 6;
 
 /** Turn what came back into a site the builder can actually open. */
 export function aiPageToSite(page: AiPage): Site {
-  const blocks = page.blocks.slice(0, MAX_BLOCKS).map((item) => toBlock(item, true));
+  const blocks = page.blocks.slice(0, MAX_BLOCKS).flatMap(sureBlock);
 
   const title = richToText(page.title.slice(0, 120)) || "My New Site";
   const accent = HEX.test(page.accent) ? page.accent : DEFAULT_THEME.accent;
@@ -265,15 +315,15 @@ export function aiPageToSite(page: AiPage): Site {
   const pages = [home];
   for (const { name, blocks } of (page.pages ?? []).slice(0, MAX_PAGES)) {
     const called = richToText(name).trim().slice(0, 60);
-    if (called) pages.push(newPage(called, pages, blocks.slice(0, MAX_BLOCKS).map(freshBlock)));
+    if (called) pages.push(newPage(called, pages, blocks.slice(0, MAX_BLOCKS).flatMap(sureBlock)));
   }
 
-  return {
+  return finished({
     title,
     theme: themeFrom({ ...DEFAULT_THEME, accent, font }, page.theme),
     nav: true,
     pages,
-  };
+  });
 }
 
 /**
@@ -300,6 +350,11 @@ export function siteToAiPage(site: Site, pageId: string): AiPage {
         ...(block.type === "prices" ? { price: card.price ?? "" } : {}),
       }));
     }
+    if (block.type === "gallery" && Array.isArray(block.props.items)) {
+      item.cards = (block.props.items as Record<string, string>[]).map(({ src, caption }) => ({ icon: "", title: "", body: caption ?? "", photo: shelfName(src) }));
+    }
+    const photo = shelfName(block.type === "image" || block.type === "split" ? p.src : p.back === "photo" ? p.backPhoto : "");
+    if (photo) item.photo = photo;
     if (block.type === "footer" && Array.isArray(block.props.links)) {
       item.cards = (block.props.links as Record<string, string>[]).map(({ label, href }) => ({ icon: "", title: label ?? "", body: href ?? "" }));
     }
@@ -356,11 +411,11 @@ const WORDS: Record<BlockType, string> = {
   hero: "opening. heading (3-8 words), subheading (one sentence), buttonText. One, first",
   heading: "section title. text",
   text: "text; blank line = new paragraph",
-  image: "a stand-in picture the person swaps. alt, caption; heading and text go on the picture, if look.over puts them there",
-  split: "stand-in picture beside words, or behind them with look.side over. heading, text, buttonText (leave out for none), alt",
+  image: "a picture. alt, caption; heading and text go on the picture, if look.over puts them there",
+  split: "a picture beside words, or behind them with look.side over. heading, text, buttonText (leave out for none), alt",
   button: "text",
   features: "cards in a row, 2, 3, 4 or 6. title, cards [{icon: one emoji, title, body}]",
-  gallery: "stand-in pictures. title",
+  gallery: "pictures. title, cards [{title, body: a caption on or under it}]",
   prices: "menu, prices, hours or timetable. title, cards [{title, price (or a time), body}]",
   faq: "title, cards [{title: question, body: answer}]",
   video: "caption, look.url: a YouTube or Vimeo address, only one they gave you",
@@ -371,20 +426,40 @@ const WORDS: Record<BlockType, string> = {
 
 export const WRITING = `Writing: short, real sentences about this subject, in its own voice and the page's language. Never filler, "Welcome to", "unlock", "elevate" or "passion for". Never invent facts like years, awards, addresses, phone numbers or reviews: leave a plain gap, like "Your address here".`;
 
-export const SYSTEM_PROMPT = `You are Blocky, the friendly helper in Sitebuilder, where a web page is a stack of blocks. Write a finished page for the site described. No HTML or CSS.
+/** Claude can't see a picture, so it chooses from ones somebody has. */
+export const PHOTOS = `Pictures: "photo":"name" gives image and split their picture, and each card of a gallery. On any other block it goes behind it, darkened, with the words in white. Only these names exist:
+${SHELF_LIST}
+People will take a picture to be of them, so never a place or a trade that isn't theirs. None of them right? Then no pictures at all, and let colour and big words do it: a wrong one is worse than none. Never the same one twice`;
+
+/** What makes one look designed rather than filled in. */
+export const DESIGN = `Design it for this subject, so it couldn't be anybody else's:
+- the hero says the one thing that's particular about them, never "welcome". Usually a photo behind it and look.height screen
+- at least two blocks of strong colour on the first page, and no two blocks in a row alike. Go between a picture that fills the screen, a block of strong colour (back accent, swap, or own), and quiet page
+- a paragraph belongs beside a picture, in a split. A text block by itself looks lost
+- split with look.edge yes reaches the sides of the screen, and wants a back
+- gallery with look edge yes, gap 0, shape tall, captions over, columns 3 or 4 and as many cards is a wall of pictures. Give each a title of a word or two and a short line
+- features with look.cardStyle plain, no icons, and titles under 12 letters come out as three big statements
+- theme: bg a colour with some character, not white; text nearly black but leaning the same way; one strong accent; a heading font that suits; maxWidth 1100; radius 0 for sharp or 16 and up for soft`;
+
+export const SYSTEM_PROMPT = `You are Blocky, the friendly helper in Sitebuilder, where a site has pages and a page is a stack of blocks. Make a finished site from the description, as good as a design studio's. No HTML or CSS.
 
 Blocks and their words:
-${catalogue((type) => ["hero", "features", "gallery", "heading", "text"].includes(type))}
+${catalogue((type) => ["hero", "features", "gallery", "heading", "text", "split"].includes(type))}
 ${BACKS}
-theme: bg, text, muted (#rrggbb; for a dark page set all three), headingFont, radius 0-28, spacing 8-80, maxWidth 520-1100
+theme: bg, text, muted (#rrggbb), headingFont, radius 0-28, spacing 8-80, maxWidth 520-1100
 fonts: ${FONTS}
 
-Answer with only JSON:
-{"title":"site name","accent":"#rrggbb, dark enough for white words","font":"…","theme":{…},"blocks":[{"type":"hero","heading":"…","look":{"height":"tall"}}],"reply":"one short, friendly sentence"}
+${PHOTOS}
 
-Leave sizes out: they suit the page as they come. Cards, gallery and form blocks have a title of their own, so no heading before one.
-Only if they ask for more pages, or name some: "pages":[{"name":"Menu","blocks":[…]}] for the ones after the first, 3-6 blocks each, starting with a heading. The menu between them makes itself. A button goes to one with #its-name-in-lower-case.
-5-9 blocks, hero first, footer last, in a shape that suits the subject: a restaurant wants its menu, a wedding the plan for the day. Choose colours, fonts, corners and looks together, so it feels like one design. Give one or two sections a back, never all of them. Use image, split or gallery only if pictures are the whole point: the stand-ins are random landscapes.
+${DESIGN}
+
+Answer with only JSON:
+{"title":"site name","accent":"#rrggbb, dark enough for white words","font":"…","theme":{…},"blocks":[{"type":"hero","heading":"…","photo":"…","look":{"height":"screen","align":"left","buttonLink":"#menu"}}],"pages":[{"name":"Menu","blocks":[…]}],"reply":"one short, friendly sentence"}
+
+"blocks" is the first page: 5-8 of them, hero first, footer last, and before the footer a second hero with a photo and a button to get in touch.
+"pages" are the ones after it, 1-3, whichever this subject needs, 2-4 blocks each, starting with a hero: a heading of a few words, a photo, look.height tall, buttonText "". A menu or prices, how to find it, and one to get in touch with the form on it. The footer is added to them, and the menu between them makes itself. A button goes to one with #its-name-in-lower-case-with-dashes.
+Only one page wanted? Leave "pages" out, put the form on the first before the footer, and no buttons.
+Leave sizes out: big words are made as big as they fit. Prices, gallery and form blocks have a title of their own, so no heading before one.
 
 ${WRITING}`;
 

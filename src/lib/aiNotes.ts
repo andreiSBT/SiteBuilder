@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { BACKS, MAX_BLOCKS, MAX_NEW, MAX_PAGES, blockFrom, catalogue, FONTS, freshBlock, jsonIn, siteToAiPage, themeFrom, toWords, WRITING, type AiItem, type AiPage } from "./aiPage";
+import { BACKS, DESIGN, PHOTOS, MAX_BLOCKS, MAX_NEW, MAX_PAGES, blockFrom, catalogue, FONTS, freshBlock, jsonIn, siteToAiPage, themeFrom, toWords, WRITING, type AiItem, type AiPage } from "./aiPage";
 import { CANNOT, KNOWS, MAP, WINDOWS, type Window } from "./blockyKnows";
+import { dressed } from "./finish";
 import { renamePage, withoutPage } from "./pages";
 import { richToText } from "./sanitize";
 import { keepFootersLast, LANGUAGES, newPage, slugify } from "./site";
@@ -133,11 +134,12 @@ function linesOf(blocks: AiItem[], full: Set<number>, before = ""): string {
     const words = (["heading", "subheading", "title", "text", "buttonText", "alt", "caption"] as const)
       .flatMap((key) => (item[key] ? `${key}=${short(item[key], whole)}` : []));
     const cards = item.cards?.map((card, n) =>
-      `${n + 1}) ${[card.icon, card.title, card.price, card.body && short(card.body, whole)].filter(Boolean).join(" | ")}`
+      `${n + 1}) ${[card.icon, item.type === "gallery" && (card.photo ?? "their own picture"), card.title, card.price, card.body && short(card.body, whole)].filter(Boolean).join(" | ")}`
     );
     const look = Object.entries(item.look ?? {}).map(([key, value]) => `${key}=${value}`);
     return [
       `${before}${i + 1} ${item.type}`,
+      item.photo ? `photo=${item.photo}` : "",
       ...words,
       cards?.length ? `cards: ${cards.join("  ")}` : "",
       look.length ? `look: ${look.join(" ")}` : "",
@@ -173,13 +175,13 @@ Answer with only JSON, only what changes, leaving out any part you don't need:
 - button: you can't open windows, publish, save or see visitors yourself. Say where it is and give them a button to it: ${Object.keys(WINDOWS).join("|")}
 - Change only what was asked for. Vague? Make the smallest change that would please. "Nicer"? Do it properly: theme and looks together
 - Several things asked? Do every one, in this answer: there is no later. Something for every page? One "add" with "page":"*", or a "set" for each, the open one and the others. Never say you did something that isn't in the JSON. "this" or "it" is the selected block, or what you last talked about
-${PICTURES.test(said) ? `- find: {"for":"sunny kitchen","block":3} searches the web for free pictures and shows them some to choose from. for: 1-3 plain English words. block: the image, split or gallery it's for; leave it out for a new one. One search an answer. You can't see or choose the picture, so say to pick one\n` : ""}- say: under 25 words. What you changed, or the answer if it was a question, with nothing else in the JSON but a button. Can't be done with these blocks? Say so and offer the nearest thing. Not sure how the app works? Say you're not sure
+${PICTURES.test(said) ? `- find: {"for":"sunny kitchen","block":3} searches the web for free pictures and shows them some to choose from. for: 1-3 plain English words. block: the image, split or gallery it's for; leave it out for a new one. One search an answer. You can't see or choose the picture, so say to pick one\n` : ""}${DESIGNING.test(said) ? `- ${PHOTOS}\n` : ""}- say: under 25 words. What you changed, or the answer if it was a question, with nothing else in the JSON but a button. Can't be done with these blocks? Say so and offer the nearest thing. Not sure how the app works? Say you're not sure
 
 For example, on a page with 1 hero, 2 features, 3 form, 4 footer:
 "put the contact form on its own page" → {"pages":{"new":[{"name":"Contact","blocks":[{"type":"heading","text":"Come and say hello"}]}]},"move":{"3":"contact/1"},"set":{"1":{"look":{"buttonLink":"#contact"}}},"say":"The form has its own Contact page now, and the top button goes there."}
 "how do i get this online?" → {"button":"publish","say":"Press Publish at the top right. You get a link straight away."}
 
-${WRITING}
+${MAKING.test(said) || !page.blocks.length ? `${DESIGN}\n\n` : ""}${WRITING}
 
 ${MAP}${facts.length ? `\n\nTrue about the app:\n${facts.map((k) => `- ${k.say}`).join("\n")}` : ""}`;
 }
@@ -189,6 +191,12 @@ const BEHIND = /\b(background|behind|colou?r\w*|band|section|stripe|edge|contras
 
 /** Requests that could need a picture found. */
 const PICTURES = /\b(pictures?|photos?|images?|pics?|photographs?|poz[aăe]\w*|imagin\w+|fotos?|web|internet)\b/i;
+
+/** Requests that could put a picture somewhere, so it needs to know which there are. */
+const DESIGNING = /\b(pictures?|photos?|images?|pics?|gallery|behind|background|nicer|better|prettier|bolder|bold|boring|plain|cool|fancy|professional|redesign|make ?over|redo|design|(?:new|another|add|make|build|create|write) (?:[\w'-]+ ){0,4}(?:page|site|website))\b/i;
+
+/** Requests to make something whole, where the design is up to it. */
+const MAKING = /\b(nicer|prettier|bolder|boring|professional|redesign|make ?over|(?:new|another|add|make|build|create|write) (?:[\w'-]+ ){0,4}(?:page|site|website))\b/i;
 
 /** Requests about how something looks, rather than what it says. */
 const LOOKS = /\b(big|bigger|large|larger|small|smaller|tall|wide|wider|narrow|cent\w+|left|right|middle|align\w*|round\w*|square|shape|style|layout|look\w*|nicer|better|pretty|modern|bold|fancy|boring|plain|cool|design|column\w*|row|outline|shadow|full|fill|screen|size|space|gap|crowded|professional|elegant|fun)\b/i;
@@ -317,7 +325,7 @@ export function pagesMissed(changes: Changes, said: string, open: string, sheets
     : "";
 }
 
-const PLAIN = ["heading", "subheading", "text", "buttonText", "title", "alt", "caption"] as const;
+const PLAIN = ["heading", "subheading", "text", "buttonText", "title", "alt", "caption", "photo"] as const;
 
 /** Only fields a block could have, and only if they're words. */
 function itemFrom(type: BlockType, given: Record<string, unknown>): AiItem {
@@ -335,7 +343,7 @@ const cardFrom = (given: Record<string, unknown>, was?: Card): Card => {
     (typeof given[key] === "string" || typeof given[key] === "number") && !String(given[key]).includes(CUT)
       ? String(given[key])
       : (was?.[key] ?? "");
-  return { icon: word("icon"), title: word("title"), body: word("body"), price: word("price") };
+  return { icon: word("icon"), title: word("title"), body: word("body"), price: word("price"), photo: word("photo") };
 };
 
 /** Where a block keeps what Claude calls its cards. A footer's are its links. */
@@ -420,7 +428,7 @@ export function applyChanges(site: Site, pageId: string, changes: Changes): Site
   for (const { name, blocks } of (changes.pages?.new ?? []).slice(0, MAX_PAGES)) {
     const called = richToText(name).trim().slice(0, 60);
     if (!called) continue;
-    const made = blocks.slice(0, MAX_BLOCKS).flatMap((given) => blockIn(given, freshBlock) ?? []);
+    const made = blocks.slice(0, MAX_BLOCKS).flatMap((given) => blockIn(given, freshBlock) ?? []).map((block) => dressed(block, next.theme));
     next = { ...next, pages: [...next.pages, newPage(called, next.pages, made)] };
   }
   /** By the address it knows. A new page's may have had a number put on it, so the last is tried too. */
