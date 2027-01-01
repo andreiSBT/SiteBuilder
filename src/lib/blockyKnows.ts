@@ -92,7 +92,7 @@ export const KNOWS: { ask: RegExp; say: string; open?: Window }[] = [
   },
   {
     ask: /\b(reviews? (?:us|link|button|page|block)|ratings?|rate (?:us|me|my)|(?:leave|get|more|google|tripadvisor|ask for) (?:\w+ ){0,2}reviews?)\b/i,
-    say: "Add a Review us block. People press a star right on your page, and it turns up under Messages. Press one in the editor to rate it yourself. Each person can rate once every 30 days. The average shows on the page, and you can turn that off in the Block tab. To send them to Google too, add a place in the Block tab and paste the address of your review page. To find it, open your Business Profile and look for “Ask for reviews” to get the link.",
+    say: "Add a Review us block. People press a star right on your page, and it turns up under Messages. Press one in the editor to rate it yourself. Each person can rate once every 30 days. The average shows on the page. Comments do too, once you open one in Messages and press “Show on the page”. You can turn either off in the Block tab. To send them to Google too, add a place in the Block tab and paste the address of your review page. To find it, open your Business Profile and look for “Ask for reviews” to get the link.",
   },
   {
     ask: /\b(messages?|inbox|contact form|form)\b/i,

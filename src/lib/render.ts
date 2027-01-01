@@ -6,7 +6,7 @@ import { blockDragScript } from "./dragBlocks";
 import { dropPicturesScript } from "./dropPictures";
 import { inlineEditorScript } from "./inlineEditor";
 import { richToText } from "./sanitize";
-import { reachesOwner, showsAverage, VALID_INBOX } from "./site";
+import { reachesOwner, showsAverage, showsComments, VALID_INBOX } from "./site";
 import type { Page, Site } from "./types";
 
 /** A value written into a script, where "</script>" would end it early. */
@@ -396,6 +396,16 @@ const RATE_CSS = `
 .review--right .rate { margin-left: auto; }
 .rate__average { margin: 10px 0 0; color: var(--muted); }
 .rate__average b { color: var(--text); }
+.rate__said { margin-top: 28px; }
+.rate__said h3 { margin: 0 0 12px; font-size: 20px; }
+.rate__said ul { display: grid; gap: 12px; max-width: 34em; margin: 0; padding: 0; list-style: none; text-align: left; }
+.review--center .rate__said ul { margin-inline: auto; }
+.review--right .rate__said ul { margin-left: auto; }
+.rate__said li { padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); border-radius: var(--radius); overflow-wrap: anywhere; }
+.stars--said { color: #f0a500; letter-spacing: 2px; }
+.rate__said--accent .stars--said { color: var(--link); }
+.rate__said p { margin: 4px 0 0; white-space: pre-line; }
+.rate__said small { display: block; margin-top: 6px; color: var(--muted); }
 .rate__stars { display: flex; margin: 0 -5px; color: #f0a500; }
 .review--center .rate__stars { justify-content: center; }
 .review--right .rate__stars { justify-content: flex-end; }
@@ -747,11 +757,31 @@ function aboutTags(site: Site): string {
 }
 
 /** Part of the one below. Asking again after a rating skips the copy that's kept for a minute. */
-const AVERAGE_SCRIPT = `  function showAverage(again) {
+const RATINGS_SCRIPT = `  function showRatings(again) {
     if (!to) return;
     fetch(to + (again ? "?after=" + Date.now() : ""), { credentials: "omit" }).then(function (response) {
       return response.json();
     }).then(function (found) {
+      // Always as text: these are strangers' words.
+      if (found.comments) Array.prototype.forEach.call(document.querySelectorAll("[data-said]"), function (box) {
+        var list = box.querySelector("ul");
+        list.textContent = "";
+        found.comments.forEach(function (one) {
+          var item = list.appendChild(document.createElement("li"));
+          var add = function (tag, words) {
+            var el = item.appendChild(document.createElement(tag));
+            el.textContent = words;
+            return el;
+          };
+          var stars = add("span", "★★★★★".slice(0, one.rating) + "☆☆☆☆☆".slice(one.rating));
+          stars.className = "stars--said";
+          stars.setAttribute("role", "img");
+          stars.setAttribute("aria-label", one.rating + " / 5");
+          add("p", one.text);
+          if (one.name) add("small", one.name);
+        });
+        box.hidden = false;
+      });
       if (!found.count) return;
       Array.prototype.forEach.call(document.querySelectorAll("[data-average]"), function (line) {
         line.querySelector("b").textContent = found.average.toFixed(1) + " / 5 (" + found.count + ")";
@@ -759,7 +789,7 @@ const AVERAGE_SCRIPT = `  function showAverage(again) {
       });
     }).catch(function () {});
   }
-  showAverage();
+  showRatings();
 `;
 
 /**
@@ -772,13 +802,14 @@ const AVERAGE_SCRIPT = `  function showAverage(again) {
 function formScript(site: Site, origin: string, preview: boolean): string {
   if (!site.pages.some((p) => p.blocks.some(reachesOwner))) return "";
   const rated = site.pages.some((p) => p.blocks.some((b) => b.type === "review" && reachesOwner(b)));
+  const asks = showsAverage(site) || showsComments(site);
   const connected = !!site.inbox && VALID_INBOX.test(site.inbox);
   const to = inScript(connected ? `${origin}/api/inbox/${site.inbox}` : "");
   return `<script>
 (function () {
   var to = ${to};
   var preview = ${preview};
-${showsAverage(site) ? AVERAGE_SCRIPT : ""}  Array.prototype.forEach.call(document.querySelectorAll("[data-form]"), function (form) {
+${asks ? RATINGS_SCRIPT : ""}  Array.prototype.forEach.call(document.querySelectorAll("[data-form]"), function (form) {
     var button = form.querySelector("button");
     var note = form.querySelector("[role=status]");
 
@@ -815,7 +846,7 @@ ${rated ? `        if (response.status === 409) {
 ` : ""}        if (!response.ok) throw new Error(response.status);
         form.classList.add("form--sent");
         say(form.dataset.thanks);
-${showsAverage(site) ? "        showAverage(true);\n" : ""}      }).catch(function () {
+${asks ? "        showRatings(true);\n" : ""}      }).catch(function () {
         // What they wrote is still there to try again with.
         button.disabled = false;
         say(form.dataset.failed);
@@ -826,7 +857,7 @@ ${rated && preview ? `    if (form.classList.contains("rate")) window.addEventLi
       if (e.source !== parent || !e.data || e.data.type !== "sb:rated") return;
       form.classList.add("form--sent");
       say(e.data.result === "already" ? form.dataset.already : form.dataset.thanks);
-${showsAverage(site) ? "      showAverage(true);\n" : ""}    });
+${asks ? "      showRatings(true);\n" : ""}    });
 ` : ""}    button.addEventListener("click", send);
     form.addEventListener("submit", function (e) { e.preventDefault(); });
     form.addEventListener("keydown", function (e) {

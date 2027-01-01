@@ -68,6 +68,17 @@ export function useInbox(userId: string | null) {
         })
     );
 
+  const setOnPage = (id: string, onPage: boolean) =>
+    change(
+      (all) => all.map((m) => (m.id === id ? { ...m, onPage } : m)),
+      () =>
+        fetch("/api/messages", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, onPage }),
+        })
+    );
+
   const remove = (id: string) =>
     change(
       (all) => all.filter((m) => m.id !== id),
@@ -103,6 +114,7 @@ export function useInbox(userId: string | null) {
     unreadIn: mine?.unreadIn ?? NONE,
     refresh,
     setRead,
+    setOnPage,
     remove,
     create,
   };

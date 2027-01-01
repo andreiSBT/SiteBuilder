@@ -433,7 +433,7 @@ question would shut it on whoever was typing.
 
 **Review us** — five stars for visitors to press, right there on the page. Picking one opens a box for a
 comment and a name, both optional, and it goes where contact form messages go: *Messages*, with the average
-at the top. Nobody but the owner sees who said what. The page shows the average and how many people it's from, unless *Average
+at the top. The page shows the average and how many people it's from, unless *Average
 rating* says otherwise, and nothing at all until there's a rating. It can have a button for each place people
 can review you as well, like Google or Tripadvisor, or be only that: *What pressing a star does* chooses.
 
@@ -445,6 +445,14 @@ A published page is a file, so it asks `api/inbox/[id]` for the average each tim
 minute. Turning it off works at once, even on pages already published, because the server looks at the saved site
 before answering. Turning it on needs publishing again. Deleting a rating in *Messages* takes it out of the average, which is
 right for junk and dishonest for a bad one; the app says so when asked to delete one.
+
+Comments go on the page too, but only the ones the owner picks: open one in *Messages* and press *Show on the page*.
+Anything a stranger types could otherwise be on somebody's business page a second later. The line under *Send* says it might be
+shown, and a comment can only be picked if its writer saw that line, so ones from before, or from a page that
+keeps them private, never can be. Picking only the nice ones is possible. The average beside them counts everybody. A
+page gets the newest thirty.
+
+Whether a comment may be shown is kept in the phone number's column, which a rating has no other use for.
 
 A rating is kept as a message that starts with its stars and has no email address, which a form can't send, so it
 needed nothing new in the database.

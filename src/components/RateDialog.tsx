@@ -20,6 +20,7 @@ export default function RateDialog({
   start,
   title,
   inbox,
+  comments,
   owner,
   signedIn,
   available,
@@ -31,6 +32,8 @@ export default function RateDialog({
   start: Rating;
   title: string;
   inbox?: string;
+  /** Whether the site shows the ones its owner picks. */
+  comments: boolean;
   owner: string | null;
   signedIn: boolean;
   available: boolean;
@@ -50,7 +53,7 @@ export default function RateDialog({
       const response = await fetch(`/api/inbox/${inbox}`, {
         method: "POST",
         headers: { "Content-Type": "text/plain" },
-        body: JSON.stringify({ rating: String(stars), message, name }),
+        body: JSON.stringify({ rating: String(stars), message, name, ...(comments ? { public: "yes" } : {}) }),
       });
       const result = response.ok ? "ok" : response.status === 409 ? "already" : response.status === 429 ? "too-many" : "failed";
       setState(result);
@@ -150,6 +153,7 @@ export default function RateDialog({
         </label>
         <p className="mt-3 text-xs leading-relaxed text-slate-500">
           This is a real rating. It goes to Messages and counts in the average, like a visitor&apos;s.
+          {comments && " The comment can go on the page, with the name, if it's picked there."}
         </p>
         {(state === "failed" || state === "too-many") && (
           <p role="alert" className="mt-2 text-xs font-medium text-red-600">

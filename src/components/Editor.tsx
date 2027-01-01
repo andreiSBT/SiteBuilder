@@ -7,7 +7,7 @@ import { pageTouched } from "@/lib/history";
 import { recallKey, updateLiveSite } from "@/lib/liveClient";
 import { addressOf, noLongerAt, publishedTo } from "@/lib/published";
 import { richToText, sanitizeRich } from "@/lib/sanitize";
-import { aboveFooter, emptySite, migrate, newId, newPage, projectFromHtml, reachesOwner } from "@/lib/site";
+import { aboveFooter, emptySite, migrate, newId, newPage, projectFromHtml, reachesOwner, showsComments } from "@/lib/site";
 import type { Block, BlockType, Field, Page, Site } from "@/lib/types";
 import {
   borrowsInbox,
@@ -1852,6 +1852,7 @@ export default function Editor() {
             unreadIn={inbox.unreadIn}
             site={showStart ? null : { title: site.title, inbox: ownInbox }}
             onRead={inbox.setRead}
+            onShow={inbox.setOnPage}
             onRemove={inbox.remove}
             onClose={() => setShowInbox(false)}
           />
@@ -1862,6 +1863,7 @@ export default function Editor() {
             start={rating}
             title={site.title}
             inbox={ownInbox}
+            comments={showsComments(site)}
             owner={owner}
             signedIn={!!user}
             available={account.available}

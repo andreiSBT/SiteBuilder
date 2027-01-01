@@ -125,14 +125,18 @@ const isBlock = (b: Block) =>
 const withRate = (block: Block): Block => {
   if (block.type !== "review") return block;
   const words = BLOCKS.review.defaults();
-  if (!("rate" in block.props)) return { ...block, props: { ...words, rate: "no", average: "no", ...block.props } };
-  // From the first day there were stars, when anybody could rate twice.
-  return "already" in block.props ? block : { ...block, props: { ...block.props, already: words.already } };
+  if (!("rate" in block.props)) return { ...block, props: { ...words, rate: "no", average: "no", comments: "no", ...block.props } };
+  // From when the stars could do less. What's new stays off: people were told nobody would see what they wrote.
+  return "comments" in block.props ? block : { ...block, props: { ...words, average: "no", comments: "no", ...block.props } };
 };
 
+const rates = (site: Site, key: "average" | "comments") =>
+  site.pages.some((p) => p.blocks.some((b) => b.type === "review" && b.props.rate === "yes" && b.props[key] === "yes"));
+
 /** Does this site tell visitors its average? The server asks too, so that "only you see it" is true. */
-export const showsAverage = (site: Site) =>
-  site.pages.some((p) => p.blocks.some((b) => b.type === "review" && b.props.rate === "yes" && b.props.average === "yes"));
+export const showsAverage = (site: Site) => rates(site, "average");
+/** And the same for comments. */
+export const showsComments = (site: Site) => rates(site, "comments");
 
 /**
  * Accept anything that was ever written to localStorage or a project file and

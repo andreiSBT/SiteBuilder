@@ -1,4 +1,4 @@
-import { addMessage, averageRating, ratingBody } from "@/lib/inboxStore";
+import { addMessage, MAY_SHOW, publicRatings, ratingBody } from "@/lib/inboxStore";
 
 const MAX_BYTES = 20_000;
 
@@ -45,7 +45,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const rating = "rating" in body ? Number(body.rating) : null;
   if (rating !== null) {
     if (![1, 2, 3, 4, 5].includes(rating)) return reply({ error: "incomplete" }, 400);
-    Object.assign(message, { email: "", phone: "", body: ratingBody(rating, message.body) });
+    Object.assign(message, { email: "", phone: message.body && take("public", 3) === "yes" ? MAY_SHOW : "", body: ratingBody(rating, message.body) });
   } else if (!message.name || !message.body || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(message.email)) {
     return reply({ error: "incomplete" }, 400);
   }
@@ -61,12 +61,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 }
 
-/** The average rating, for a page that shows it. Kept for a minute, so a busy page asks the database once. */
+/** The average rating and the picked comments, for a page that shows them. Kept for a minute, so a busy page asks the database once. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const headers = { "access-control-allow-origin": "*" };
   try {
-    const found = await averageRating((await params).id);
-    return Response.json(found ?? { count: 0 }, {
+    return Response.json(await publicRatings((await params).id), {
       headers: { ...headers, "cache-control": "public, max-age=0, s-maxage=60" },
     });
   } catch {

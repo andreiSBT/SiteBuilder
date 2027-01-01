@@ -337,6 +337,8 @@ function ratingForm(p: BlockProps, stars: string, o?: RenderOpts): string {
   const label = (key: string) => `<span${edit(o, key, "plain")}>${esc(p[key])}</span>`;
   const wrap = o?.edit ? "div" : "label";
   const inert = o?.edit ? ' tabindex="-1" readonly' : "";
+  const open = p.comments === "yes";
+  const note = open ? p.publicNote || PUBLIC_NOTE : p.privacy;
   const five = [1, 2, 3, 4, 5]
     .map((n) => (o?.edit ? `<span class="rate__star">★</span>` : `<label class="rate__star"><input type="radio" name="rating" value="${n}" aria-label="${n} / 5" required>★</label>`))
     .join("");
@@ -346,11 +348,20 @@ function ratingForm(p: BlockProps, stars: string, o?: RenderOpts): string {
           <${wrap} class="field">${label("messageLabel")}<textarea name="message" rows="3" maxlength="2000"${inert}></textarea></${wrap}>
           <${wrap} class="field">${label("nameLabel")}<input name="name" autocomplete="name" maxlength="200"${inert}></${wrap}>
           ${o?.edit ? `<span class="btn"${edit(o, "buttonText", "plain")}>${esc(p.buttonText)}</span>` : `<button type="button" class="btn">${esc(p.buttonText)}</button>`}
-          ${p.privacy ? `<p class="form__privacy"${edit(o, "privacy", "plain")}>${esc(p.privacy)}</p>` : ""}
+          ${note ? `<p class="form__privacy"${edit(o, open ? "publicNote" : "privacy", "plain")}>${esc(note)}</p>` : ""}
         </div>
-        <input class="form__trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+        ${open ? '<input type="hidden" name="public" value="yes">\n        ' : ""}<input class="form__trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
         <p class="form__note" role="status" hidden></p>
       </form>`;
+}
+
+/** Never left out: a comment can only go on the page if whoever wrote it was told it might. */
+const PUBLIC_NOTE = "We may show your comment on this page, with your name if you give one.";
+
+/** The comments the owner has picked, fetched like the average is. */
+function commentList(p: BlockProps, o?: RenderOpts): string {
+  const title = p.commentsLabel ? `<h3${edit(o, "commentsLabel", "plain")}>${esc(p.commentsLabel)}</h3>` : "";
+  return `<div class="rate__said${p.stars === "accent" ? " rate__said--accent" : ""}" data-said${o?.edit ? "" : " hidden"}>${title}<ul>${o?.edit ? "<li>Nothing is shown until you pick it. Open a comment in Messages and press “Show on the page”.</li>" : ""}</ul></div>`;
 }
 
 /**
@@ -1080,6 +1091,17 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       },
       { key: "averageLabel", label: "Words before the average", type: "text", when: RATING },
       {
+        key: "comments",
+        label: "Comments",
+        type: "select",
+        when: RATING,
+        options: [
+          { value: "no", label: "Only you see them" },
+          { value: "yes", label: "The ones you pick are on the page" },
+        ],
+      },
+      { key: "commentsLabel", label: "Words above the comments", type: "text", when: RATING },
+      {
         key: "stars",
         label: "Stars",
         type: "select",
@@ -1092,7 +1114,8 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       { key: "messageLabel", label: "Words above the box for a comment", type: "text", when: RATING },
       { key: "nameLabel", label: "Words above the box for a name", type: "text", when: RATING },
       { key: "buttonText", label: "Send button", type: "text", when: RATING },
-      { key: "privacy", label: "Line about who sees it", type: "text", when: RATING },
+      { key: "privacy", label: "Line under Send, if only you see comments", type: "text", when: RATING },
+      { key: "publicNote", label: "Line under Send, if they can go on the page", type: "text", when: RATING },
       { key: "thanks", label: "Shown once it's sent", type: "text", when: RATING },
       { key: "already", label: "Shown if they've rated before", type: "text", when: RATING },
       { key: "failed", label: "Shown if it doesn't send", type: "text", when: RATING },
@@ -1126,11 +1149,14 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       rate: "yes",
       average: "yes",
       averageLabel: "Average rating",
+      comments: "yes",
+      commentsLabel: "What people say",
       stars: "gold",
       messageLabel: "Anything you'd like to add?",
       nameLabel: "Your name, if you like",
       buttonText: "Send",
       privacy: "Only we see what you write.",
+      publicNote: PUBLIC_NOTE,
       thanks: "Thank you. We read every one.",
       already: "You've already rated us. Thank you.",
       failed: "That didn't send. Please try again in a moment.",
@@ -1159,6 +1185,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       ${rating && p.average === "yes" ? averageLine(p, o) : ""}
       ${rating ? ratingForm(p, stars, o) : ""}
       ${buttons ? `<div class="review__links">\n        ${buttons}\n      </div>` : ""}
+      ${rating && p.comments === "yes" ? commentList(p, o) : ""}
     </section>`;
     },
   },

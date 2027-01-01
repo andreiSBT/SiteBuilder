@@ -24,6 +24,7 @@ export default function InboxDialog({
   unreadIn,
   site,
   onRead,
+  onShow,
   onRemove,
   onClose,
 }: {
@@ -32,6 +33,8 @@ export default function InboxDialog({
   /** The one that's open, unless this is the home page. */
   site: { title: string; inbox?: string } | null;
   onRead: (id: string, read: boolean) => Promise<boolean>;
+  /** Puts a comment on the page, or takes it off. */
+  onShow: (id: string, onPage: boolean) => Promise<boolean>;
   onRemove: (id: string) => Promise<boolean>;
   onClose: () => void;
 }) {
@@ -83,6 +86,11 @@ export default function InboxDialog({
     });
     if (!ok || (await onRemove(message.id))) return;
     dialog.alert({ title: "Couldn't delete it", message: "Try again in a moment." });
+  };
+
+  const show = async (message: Message) => {
+    if (await onShow(message.id, !message.onPage)) return;
+    dialog.alert({ title: "Couldn't change that", message: "Try again in a moment." });
   };
 
   return (
@@ -144,6 +152,7 @@ export default function InboxDialog({
                   )}
                 </span>
                 <span className="shrink-0 text-right text-[11px] text-slate-400">
+                  {message.onPage && "On the page · "}
                   {timeAgo(message.at)}
                 </span>
               </button>
@@ -155,7 +164,21 @@ export default function InboxDialog({
                   <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
                     {message.body || "No comment, only the stars."}
                   </p>
+                  {message.rating && message.body && (
+                    <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                      {message.onPage === undefined
+                        ? "This can't go on the page: whoever wrote it was told only you would see it."
+                        : message.onPage
+                          ? "This is on the page, if its Review us block shows comments. Changes take up to a minute."
+                          : "Only you can see this for now."}
+                    </p>
+                  )}
                   <div className="mt-3 flex gap-1.5">
+                    {message.body && message.onPage !== undefined && (
+                      <button onClick={() => show(message)} className={`${action} text-slate-700`}>
+                        {message.onPage ? "Take off the page" : "Show on the page"}
+                      </button>
+                    )}
                     {message.email && <a
                       href={`mailto:${encodeURIComponent(message.email)}?subject=${encodeURIComponent(`Re: your message to ${message.site}`)}`}
                       className="rounded bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700"

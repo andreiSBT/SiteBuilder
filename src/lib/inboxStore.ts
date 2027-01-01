@@ -2,7 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { visitorKey } from "./aiBudget";
 import { getPool } from "./db";
-import { migrate, showsAverage, VALID_INBOX } from "./site";
+import { migrate, showsAverage, showsComments, VALID_INBOX } from "./site";
+import type { Site } from "./types";
 
 /** Nobody writes to the same café six times in an hour. */
 const PER_SENDER_HOURLY = 5;
@@ -23,6 +24,8 @@ export type Message = {
   body: string;
   /** From one to five, if it came from the stars rather than the form. */
   rating?: number;
+  /** A comment whose writer was told it might go on the page, and whether it's there. */
+  onPage?: boolean;
   read: boolean;
   at: number;
 };
@@ -47,6 +50,15 @@ function readRating(email: string, body: string): { rating?: number; body: strin
   const found = email ? null : /^(★{1,5})☆{0,4}\n/.exec(body);
   return found ? { rating: found[1].length, body: body.slice(found[0].length) } : { body };
 }
+
+/**
+ * Whether a comment may go on the page is kept where a form keeps the phone number, which a
+ * rating never has. Empty means its writer was told only the owner would see it, and that stands.
+ */
+export const MAY_SHOW = "may show";
+const SHOWN_NOW = "shown";
+/** How many of them a page gets. */
+const ON_PAGE = 30;
 
 export type NewMessage = { name: string; email: string; phone: string; body: string };
 
@@ -113,16 +125,19 @@ export async function addMessage(
   }
 }
 
+export type PublicComment = { name: string; rating: number; text: string };
+
 /**
- * What a page says its average is. All of them are counted, not only the ones Messages shows.
+ * What a page can show: its average, and the comments its owner picked. Every rating
+ * is counted, not only the ones Messages shows.
  *
  * Nothing if the owner's saved copy says to keep it to themselves, so turning it off works
  * at once, on pages already out there as well. A site that was never saved can't be asked.
  */
-export async function averageRating(inbox: string): Promise<{ average: number; count: number } | null> {
-  if (!VALID_INBOX.test(inbox)) return null;
+export async function publicRatings(inbox: string): Promise<{ average?: number; count: number; comments?: PublicComment[] }> {
+  if (!VALID_INBOX.test(inbox)) return { count: 0 };
   const pool = getPool();
-  const [saved, ratings] = await Promise.all([
+  const [saved, ratings, picked] = await Promise.all([
     pool.query(
       `select p.site from projects p join inboxes i on i.user_id = p.user_id
        where i.id = $1 and p.site->>'inbox' = i.id`,
@@ -133,10 +148,23 @@ export async function averageRating(inbox: string): Promise<{ average: number; c
        from messages where inbox_id = $1 and email = '' and body like '★%'`,
       [inbox]
     ),
+    pool.query(
+      `select name, body from messages where inbox_id = $1 and email = '' and body like '★%' and phone = $2
+       order by created_at desc, id desc limit $3`,
+      [inbox, SHOWN_NOW, ON_PAGE]
+    ),
   ]);
-  if (saved.rows.length && !saved.rows.some((r) => showsAverage(migrate(r.site)))) return null;
+  const sites = saved.rows.map((r) => migrate(r.site));
+  const wants = (shows: (site: Site) => boolean) => !sites.length || sites.some(shows);
   const { count, average } = ratings.rows[0];
-  return count ? { count, average } : null;
+  const comments = picked.rows.map((r) => {
+    const { rating, body } = readRating("", r.body);
+    return { name: r.name, rating: rating!, text: body };
+  });
+  return {
+    ...(count && wants(showsAverage) ? { count, average } : { count: 0 }),
+    ...(comments.length && wants(showsComments) ? { comments } : {}),
+  };
 }
 
 const MINE = `inbox_id in (select id from inboxes where user_id = $1)`;
@@ -176,7 +204,9 @@ export async function readInbox(userId: string) {
         site: r.site,
         name: r.name,
         email: r.email,
-        phone: r.phone,
+        ...(readRating(r.email, r.body).rating
+          ? { phone: "", ...(r.phone ? { onPage: r.phone === SHOWN_NOW } : {}) }
+          : { phone: r.phone }),
         ...readRating(r.email, r.body),
         read: r.read_at !== null,
         at: r.created_at.getTime(),
@@ -190,6 +220,15 @@ export async function markRead(userId: string, id: string, read: boolean) {
     `update messages set read_at = ${read ? "coalesce(read_at, now())" : "null"}
      where id = $2 and ${MINE}`,
     [userId, id]
+  );
+}
+
+/** Only ones with words, from somebody who was told. */
+export async function showComment(userId: string, id: string, shown: boolean) {
+  await getPool().query(
+    `update messages set phone = $3
+     where id = $2 and email = '' and body ~ '^★.*\\n.' and phone in ($4, $5) and ${MINE}`,
+    [userId, id, shown ? SHOWN_NOW : MAY_SHOW, MAY_SHOW, SHOWN_NOW]
   );
 }
 
