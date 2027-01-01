@@ -121,8 +121,19 @@ const isBlock = (b: Block) =>
 /**
  * A review block from when all it could do was link somewhere. It carries on doing that,
  * with the words it would need if somebody switches the stars on.
+ *
+ * Unless none of its places was ever given an address. Then the stars are a picture of
+ * stars, and whoever presses them thinks they're broken, so they rate on the page instead.
  */
-const withRate = (block: Block): Block => {
+const withRate = (old: Block): Block => {
+  const block = withWords(old);
+  if (block.type !== "review" || block.props.rate !== "no") return block;
+  const links = Array.isArray(block.props.links) ? (block.props.links as { href?: unknown }[]) : [];
+  if (links.some((l) => typeof l?.href === "string" && !["", "#"].includes(l.href.trim()))) return block;
+  return { ...block, props: { ...block.props, rate: "yes", average: "yes", links: [] } };
+};
+
+const withWords = (block: Block): Block => {
   if (block.type !== "review") return block;
   const words = BLOCKS.review.defaults();
   if (!("rate" in block.props)) return { ...block, props: { ...words, rate: "no", average: "no", comments: "no", ...block.props } };

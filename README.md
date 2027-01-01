@@ -468,6 +468,9 @@ sandboxed and has nowhere to remember anybody, so they're told apart the way vis
 and browser, made differently for each site. It's a good guess, not proof. Somebody determined can use another browser,
 and two people with the same phone on the same wifi look like one. By address alone, a whole café would have been one.
 
+A block from before the stars did anything carries on linking to its first place. If no place ever got an address, its
+stars did nothing at all, above the heading, looking just like ones that work. Those become real ones when the site is opened.
+
 The stars work in the app too. Press one in the editor, or *Send* in Preview, and a window asks before sending it,
 because most clicks in the editor are somebody picking a block. It's a real rating and follows the same rules:
 it counts in the average, and it's the one you get for 30 days. The contact form in Preview still only pretends.
