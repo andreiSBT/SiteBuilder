@@ -21,7 +21,7 @@ export const WINDOWS = {
 export type Window = keyof typeof WINDOWS;
 
 /** Where everything is, in as few words as will do. Claude always gets this. */
-export const MAP = `Where things are: top bar: Home (all their sites, templates, Pricing), undo and redo, phone view, Preview, Publish. The ⋯ menu: Save, Save a copy, Download as a file, Open a file, Messages, Older versions, Visitors, Work together, Hand it over, Settings, account. Left: the pages (click to open, double-click to rename, drag to reorder), + Add page, blocks to add. Right: Block (choices of the block they clicked), Theme (logo, colours, fonts), you. On the page: click words to type, select words for bold, colour or a link, drag a block by its handle, drop a picture file on, paste a copied picture. Free: everything but logo, visitors, password, older versions (Plus), working together and handing over (Studio). Both cost nothing for now.`;
+export const MAP = `Where things are: top bar: Home (all their sites, templates, Pricing), undo and redo, phone view, Preview, Publish. The ⋯ menu: Save, Save a copy, Download as a file, Open a file, Messages, Older versions, Visitors, Work together, Hand it over, Settings, account. Left: the pages (click to open, double-click to rename, drag to reorder), + Add page, blocks to add. Right: Block (choices of the block they clicked), Theme (logo, colours, fonts), you. On a phone or tablet, all of that is in the bar along the bottom instead. On the page: click words to type, select words for bold, colour or a link, drag a block by its handle, drop a picture file on, paste a copied picture. Free: everything but logo, visitors, password, older versions (Plus), working together and handing over (Studio). Both cost nothing for now.`;
 
 /** Things people ask for that a page of blocks can't do, and the nearest thing that can. */
 export const CANNOT: { ask: RegExp; say: string }[] = [
@@ -188,7 +188,7 @@ KNOWS.unshift(
   },
   {
     ask: /\b(phones?|mobile|tablet|ipad)\b/i,
-    say: "Your site fits itself to phones on its own. The phone button at the top shows you how it'll look.",
+    say: "Your site fits itself to phones on its own. The phone button at the top shows you how it'll look. You can build on a phone as well: everything from the sides is in the bar along the bottom.",
     open: "preview",
   },
   {

@@ -53,7 +53,8 @@ export default function PreviewOverlay({ site, startSlug, onClose }: Props) {
         </span>
 
         <div className="ml-auto flex items-center gap-2">
-          <div className="flex rounded-md border border-slate-600 p-0.5">
+          {/* Every one of them comes out the same size on a phone. */}
+          <div className="hidden rounded-md border border-slate-600 p-0.5 md:flex">
             {(["desktop", "tablet", "mobile"] as const).map((d) => (
               <button
                 key={d}
@@ -68,16 +69,16 @@ export default function PreviewOverlay({ site, startSlug, onClose }: Props) {
           </div>
           <button
             onClick={onClose}
-            className="rounded-md bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 transition hover:bg-slate-200"
+            className="rounded-md bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 transition pointer-coarse:py-2 hover:bg-slate-200"
           >
-            Back to editing <span className="text-slate-400">Esc</span>
+            Back to editing <span className="text-slate-400 pointer-coarse:hidden">Esc</span>
           </button>
         </div>
       </header>
 
-      <div className="flex flex-1 justify-center overflow-auto p-4">
+      <div className="flex min-h-0 flex-1 justify-center overflow-auto md:p-4">
         <div
-          className="h-full overflow-hidden rounded-lg bg-white shadow-2xl transition-all"
+          className="h-full overflow-hidden bg-white md:rounded-lg shadow-2xl transition-all"
           style={{ width, maxWidth: "100%" }}
         >
           {src && (

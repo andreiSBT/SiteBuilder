@@ -155,7 +155,7 @@ export default function Select({
                   data-active={i === active}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => choose(option)}
-                  className={`block w-full rounded-md px-2 py-1.5 text-left text-sm transition ${
+                  className={`block w-full rounded-md px-2 py-1.5 text-left text-sm transition pointer-coarse:py-2.5 ${
                     i === active ? "bg-indigo-50 text-indigo-900" : "text-slate-700"
                   } ${option.value === value ? "font-semibold" : ""}`}
                 >

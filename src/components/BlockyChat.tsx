@@ -396,7 +396,7 @@ export default function BlockyChat({
                                   })
                                 )
                               }
-                              className="whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-50"
+                              className="whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 transition pointer-coarse:px-2.5 pointer-coarse:py-1.5 pointer-coarse:text-xs hover:bg-indigo-50"
                             >
                               Show others
                             </button>
@@ -428,7 +428,7 @@ export default function BlockyChat({
                     {turn.anyway && (
                       <button
                         onClick={() => linkAnyway(turn)}
-                        className="ml-1 mt-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-50"
+                        className="ml-1 mt-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 transition pointer-coarse:px-2.5 pointer-coarse:py-1.5 pointer-coarse:text-xs hover:bg-indigo-50"
                       >
                         Use it anyway
                       </button>
@@ -437,7 +437,7 @@ export default function BlockyChat({
                       <button
                         onClick={() => takeBack(turn)}
                         disabled={turn.undone}
-                        className="ml-1 mt-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-50 disabled:text-slate-400 disabled:hover:bg-transparent"
+                        className="ml-1 mt-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 transition pointer-coarse:px-2.5 pointer-coarse:py-1.5 pointer-coarse:text-xs hover:bg-indigo-50 disabled:text-slate-400 disabled:hover:bg-transparent"
                       >
                         {turn.undone ? "Undone" : "Undo"}
                       </button>

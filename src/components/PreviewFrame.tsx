@@ -47,7 +47,7 @@ export function PreviewFrame({
           srcDoc={d.html}
           sandbox="allow-scripts"
           onLoad={() => d.id === doc.id && setShown(doc)}
-          className={`absolute inset-0 h-full w-full rounded-xl border-0 ${
+          className={`absolute inset-0 h-full w-full border-0 md:rounded-xl ${
             d.id === shown.id ? "" : "pointer-events-none opacity-0"
           }`}
         />

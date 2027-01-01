@@ -100,13 +100,25 @@ export default function FormatBar({
     ? SIZES
     : [...SIZES, Number(selection.size)].sort((a, b) => a - b);
 
-  const [viewport, setViewport] = useState({ width: 1280, height: 800 });
+  const [viewport, setViewport] = useState({ width: 1280, bottom: 800 });
   useEffect(() => {
+    // A phone's keyboard covers the bottom of the window without resizing it, and
+    // only the visual viewport says so.
+    const seen = window.visualViewport;
     const measure = () =>
-      setViewport({ width: window.innerWidth, height: window.innerHeight });
+      setViewport({
+        width: window.innerWidth,
+        bottom: seen ? seen.offsetTop + seen.height : window.innerHeight,
+      });
     measure();
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    seen?.addEventListener("resize", measure);
+    seen?.addEventListener("scroll", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      seen?.removeEventListener("resize", measure);
+      seen?.removeEventListener("scroll", measure);
+    };
   }, []);
 
   /** What's selected right now, for after a wait. Null once the bar has gone. */
@@ -146,14 +158,28 @@ export default function FormatBar({
   };
   // Keep it on screen: below the words if there's no room above, and never past
   // the right-hand edge.
-  const top =
+  let top =
     wanted.top < 8 ? selection.frame.top + selection.rect.top + selection.rect.height + 8 : wanted.top;
   const left = Math.max(8, Math.min(wanted.left, viewport.width - 470));
+
+  // Too narrow for one row, so it's two, right across. Under the words, because
+  // a phone puts its own Copy and Paste over them.
+  const narrow = viewport.width < 486;
+  if (narrow) {
+    // With only a caret nearly all of it is greyed out, and it's in the way.
+    if (nothingSelected && !existing && !showLink && !showColor) return null;
+    const start = selection.frame.top + selection.rect.top;
+    const needs = showLink || showColor ? 350 : 96;
+    const under = start + selection.rect.height + 14;
+    const over = start - 96 - 50;
+    top = under + needs <= viewport.bottom ? under : needs === 96 && over >= 8 ? over : viewport.bottom - needs;
+    top = Math.max(8, top);
+  }
 
   return createPortal(
     <div
       className="fixed z-[95] flex flex-col"
-      style={{ top, left }}
+      style={narrow ? { top, left: 8, right: 8 } : { top, left }}
       onMouseDown={(e) => {
         // Pressing a button mustn't take the caret out of the page. A box you
         // type in has to be let through, though: cancelling that press left the
@@ -162,7 +188,7 @@ export default function FormatBar({
         if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
       }}
     >
-      <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+      <div className={`flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-1 shadow-lg ${narrow ? "flex-wrap justify-between gap-y-1" : ""}`}>
         <ToolButton label="Bold" disabled={nothingSelected} onClick={() => exec("bold")}>
           <b>B</b>
         </ToolButton>
@@ -182,7 +208,7 @@ export default function FormatBar({
 
         <span className="mx-0.5 h-5 w-px bg-slate-200" />
 
-        <div className="w-[132px]">
+        <div className={narrow ? "order-last w-[calc(50%-2px)]" : "w-[132px]"}>
           <Select
             value={selection.font}
             ariaLabel="Font for the selected words"
@@ -190,7 +216,7 @@ export default function FormatBar({
             onChange={(value) => onCommand({ type: "sb:cmd", cmd: "font", value })}
           />
         </div>
-        <div className="w-[116px]">
+        <div className={narrow ? "order-last w-[calc(50%-2px)]" : "w-[116px]"}>
           <Select
             value={selection.size}
             ariaLabel="Size of the selected words"
@@ -206,7 +232,7 @@ export default function FormatBar({
           <button
             type="button"
             onClick={() => setShowColor((o) => !o)}
-            className="flex items-center gap-1 rounded border border-slate-300 px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-100"
+            className="flex items-center gap-1 rounded border border-slate-300 px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-100 pointer-coarse:px-2.5 pointer-coarse:py-2"
           >
             <span
               className="h-3 w-3 rounded-sm border border-slate-300"
@@ -221,7 +247,7 @@ export default function FormatBar({
             type="button"
             disabled={nothingSelected && !existing}
             onClick={toggleLinkPanel}
-            className={`h-7 rounded px-1.5 text-xs transition hover:bg-slate-100 disabled:opacity-30 ${
+            className={`h-7 rounded px-1.5 text-xs transition pointer-coarse:h-9 pointer-coarse:px-2.5 hover:bg-slate-100 disabled:opacity-30 ${
               existing ? "bg-indigo-50 text-indigo-700" : "text-slate-700"
             }`}
           >
@@ -309,7 +335,7 @@ export default function FormatBar({
               type="button"
               disabled={!href.trim() || checking}
               onClick={() => apply()}
-              className="flex-1 rounded bg-indigo-600 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
+              className="flex-1 rounded bg-indigo-600 py-1 text-[11px] pointer-coarse:py-2.5 pointer-coarse:text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
             >
               {checking ? "Checking…" : existing ? "Update link" : "Make it a link"}
             </button>
@@ -336,7 +362,7 @@ export default function FormatBar({
             type="button"
             disabled={nothingSelected}
             onClick={() => onCommand({ type: "sb:cmd", cmd: "color", value: color })}
-            className="mt-1.5 w-full rounded bg-indigo-600 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
+            className="mt-1.5 w-full rounded bg-indigo-600 py-1 text-[11px] pointer-coarse:py-2.5 pointer-coarse:text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
           >
             Apply to selected words
           </button>
@@ -364,7 +390,7 @@ function ToolButton({
         type="button"
         onClick={onClick}
         disabled={disabled}
-        className="h-7 w-7 rounded text-xs text-slate-700 transition hover:bg-slate-100 disabled:opacity-30"
+        className="h-7 w-7 rounded text-xs pointer-coarse:h-9 pointer-coarse:w-9 pointer-coarse:text-sm text-slate-700 transition hover:bg-slate-100 disabled:opacity-30"
       >
         {children}
       </button>

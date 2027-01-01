@@ -508,7 +508,7 @@ function MiniBtn({
         type="button"
         onClick={onClick}
         disabled={disabled}
-        className={`h-5 w-5 rounded text-xs leading-none transition ${
+        className={`h-5 w-5 rounded text-xs leading-none transition pointer-coarse:h-8 pointer-coarse:w-9 ${
           danger ? "text-rose-500 hover:bg-rose-50" : "text-slate-500 hover:bg-slate-200"
         } disabled:cursor-not-allowed disabled:opacity-25`}
       >

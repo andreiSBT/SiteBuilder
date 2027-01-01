@@ -1075,6 +1075,11 @@ ${siteCss(site)}${night === "always" ? nightCss(night) : ""}${night === "button"
 .sb-bh--size, .sb-bh--right { right: -7px; bottom: -7px; cursor: nwse-resize; }
 .sb-bh--left { left: -7px; bottom: -7px; cursor: nesw-resize; }
 .sb-bh--tall { left: 50%; bottom: -7px; margin-left: -6px; cursor: ns-resize; }
+/* A fingertip is a lot bigger than these, so they can be caught from further off. */
+@media (pointer: coarse) {
+  .sb-handle { width: 34px; height: 34px; font-size: 16px; }
+  .sb-bh::after { content: ""; position: absolute; inset: -5px -10px; }
+}
 .sb-size {
   position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
   padding: 3px 9px; border-radius: 99px; background: #0f172a; color: #fff;

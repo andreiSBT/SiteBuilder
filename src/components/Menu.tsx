@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 export type MenuItem =
-  | { label: string; hint?: string; badge?: number; onClick: () => void }
+  | { label: string; hint?: React.ReactNode; badge?: number; onClick: () => void }
   | "line";
 
 /** A button with everything that doesn't need one of its own behind it. */
@@ -62,7 +62,7 @@ export default function Menu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        className={`relative grid h-8 w-8 place-items-center rounded-md text-slate-600 transition hover:bg-slate-100 ${
+        className={`relative grid h-8 w-8 place-items-center pointer-coarse:h-9 rounded-md text-slate-600 transition hover:bg-slate-100 ${
           open ? "bg-slate-100" : ""
         }`}
       >
@@ -78,7 +78,7 @@ export default function Menu({
         <div
           role="menu"
           aria-label={label}
-          className="absolute right-0 top-full z-[96] mt-1.5 w-56 rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
+          className="absolute right-0 top-full z-[96] mt-1.5 max-h-[calc(100dvh-4rem)] w-56 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
         >
           {items.map((item, i) =>
             item === "line" ? (
@@ -91,7 +91,7 @@ export default function Menu({
                   setOpen(false);
                   item.onClick();
                 }}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-slate-700 outline-none transition hover:bg-slate-100 focus-visible:bg-slate-100"
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] pointer-coarse:py-2.5 pointer-coarse:text-[15px] text-slate-700 outline-none transition hover:bg-slate-100 focus-visible:bg-slate-100"
               >
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
                 {!!item.badge && (
