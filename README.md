@@ -454,6 +454,10 @@ sandboxed and has nowhere to remember anybody, so they're told apart the way vis
 and browser, made differently for each site. It's a good guess, not proof. Somebody determined can use another browser,
 and two people with the same phone on the same wifi look like one. By address alone, a whole café would have been one.
 
+The stars work in the app too. Press one in the editor, or *Send* in Preview, and a window asks before sending it,
+because most clicks in the editor are somebody picking a block. It's a real rating and follows the same rules:
+it counts in the average, and it's the one you get for 30 days. The contact form in Preview still only pretends.
+
 **Videos** — a picture that links to the video, not a player. Published pages are sandboxed,
 and the players refuse to run in one. YouTube addresses bring their own picture.
 

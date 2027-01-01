@@ -789,7 +789,12 @@ ${showsAverage(site) ? AVERAGE_SCRIPT : ""}  Array.prototype.forEach.call(docume
 
     function send() {
       if (button.disabled || !form.reportValidity()) return;
-      if (preview) return say("This is a preview, so nothing was sent.");
+${rated && preview ? `      // The app asks whether it's meant, sends it, and says how it went.
+      var star = form.querySelector("[type=radio]:checked");
+      if (star) return parent.postMessage({
+        type: "sb:rate", stars: +star.value, message: form.elements.message.value, name: form.elements.name.value
+      }, "*");
+` : ""}      if (preview) return say("This is a preview, so nothing was sent.");
       if (!to) return say(form.dataset.failed);
       var message = {};
       Array.prototype.forEach.call(form.elements, function (el) {
@@ -817,7 +822,12 @@ ${showsAverage(site) ? "        showAverage(true);\n" : ""}      }).catch(functi
       });
     }
 
-    button.addEventListener("click", send);
+${rated && preview ? `    if (form.classList.contains("rate")) window.addEventListener("message", function (e) {
+      if (e.source !== parent || !e.data || e.data.type !== "sb:rated") return;
+      form.classList.add("form--sent");
+      say(e.data.result === "already" ? form.dataset.already : form.dataset.thanks);
+${showsAverage(site) ? "      showAverage(true);\n" : ""}    });
+` : ""}    button.addEventListener("click", send);
     form.addEventListener("submit", function (e) { e.preventDefault(); });
     form.addEventListener("keydown", function (e) {
       if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); send(); }
@@ -982,6 +992,7 @@ ${siteCss(site)}${night === "always" ? nightCss(night) : ""}${night === "button"
 .sb-pick:hover > .sb-handle,
 .sb-pick[data-selected="true"] > .sb-handle { opacity: 1; }
 .sb-handle:active { cursor: grabbing; }
+.rate__star:hover ~ .rate__star { opacity: 0.45; }
 .sb-pick[data-dragging="true"] { opacity: 0.4; }
 .sb-dropline {
   position: absolute;
@@ -1132,6 +1143,12 @@ ${inlineEditorScript()}${dropPicturesScript()}${blockDragScript()}${boxHandlesSc
 
     var hit = e.target.closest("[data-block-id]");
     parent.postMessage({ type: "sb:select", id: hit ? hit.dataset.blockId : null }, "*");
+
+    var star = e.target.closest(".rate__star");
+    if (star) {
+      var stars = Array.prototype.indexOf.call(star.parentNode.children, star) + 1;
+      parent.postMessage({ type: "sb:rate", stars: stars, message: "", name: "" }, "*");
+    }
   });
 
   // A single click selects the button so you can edit it; a double-click follows

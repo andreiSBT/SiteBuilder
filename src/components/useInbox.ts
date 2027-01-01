@@ -101,6 +101,7 @@ export function useInbox(userId: string | null) {
     messages: mine?.messages ?? [],
     unread: mine?.unread ?? 0,
     unreadIn: mine?.unreadIn ?? NONE,
+    refresh,
     setRead,
     remove,
     create,

@@ -59,6 +59,7 @@ import {
 import { Tip } from "./Tooltip";
 import { externalLinkPrompt, isOpenable } from "./LinkPrompt";
 import PreviewOverlay from "./PreviewOverlay";
+import RateDialog, { type Rating } from "./RateDialog";
 import PublishDialog from "./PublishDialog";
 import SettingsDialog from "./SettingsDialog";
 import PlanDialog from "./PlanDialog";
@@ -160,6 +161,8 @@ export default function Editor() {
   /** The plan being looked at, while that window is open. */
   const [getting, setGetting] = useState<{ plan: PaidPlan; yearly?: boolean } | null>(null);
   const [showInbox, setShowInbox] = useState(false);
+  /** A star pressed on the page, waiting to be sent. */
+  const [rating, setRating] = useState<Rating | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showVisitors, setShowVisitors] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -759,6 +762,15 @@ export default function Editor() {
       } else if (data?.type === "sb:external") {
         // A link that leaves the site — ask before following it.
         if (typeof data.href === "string") setExternalHref(data.href);
+      } else if (data?.type === "sb:rate") {
+        if (![1, 2, 3, 4, 5].includes(data.stars)) return;
+        const from = e.source;
+        setRating({
+          stars: data.stars,
+          message: String(data.message ?? "").slice(0, 2000),
+          name: String(data.name ?? "").slice(0, 200),
+          done: (result) => from?.postMessage({ type: "sb:rated", result }, { targetOrigin: "*" }),
+        });
       } else if (data?.type === "sb:page") {
         setSite((s) => {
           const target = s.pages.find((p) => p.slug === data.slug);
@@ -807,7 +819,7 @@ export default function Editor() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key !== "z" && key !== "y") return;
-      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || sharing || invite || getting) return;
+      if (dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || sharing || invite || getting || rating) return;
       // Boxes that aren't part of the site keep the browser's own undo.
       if (e.target instanceof Element && e.target.closest("[data-native-undo]")) return;
       e.preventDefault();
@@ -815,14 +827,15 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, sharing, invite, getting]);
+  }, [step, dialogOpen, showStart, showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, sharing, invite, getting, rating]);
 
   // Escape closes the topmost layer. A dialog handles its own Escape first, so
   // answering one doesn't also close the preview underneath.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || dialogOpen) return;
-      if (getting) setGetting(null);
+      if (rating) setRating(null);
+      else if (getting) setGetting(null);
       else if (showVisitors) setShowVisitors(false);
       else if (showVersions) setShowVersions(false);
       else if (showDeleted) setShowDeleted(false);
@@ -835,7 +848,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, sharing, invite, getting, dialogOpen]);
+  }, [showPreview, showPublish, showAccount, showInbox, showSettings, showVisitors, showVersions, showDeleted, sharing, invite, getting, rating, dialogOpen]);
 
   /** Apply a change to the page currently being edited. */
   const updateActivePage = useCallback(
@@ -1141,7 +1154,7 @@ export default function Editor() {
   // a key pressed in there is never heard out here. Set up afresh each time, so
   // they always act on what's on screen now.
   const covered =
-    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || !!sharing || !!invite || !!getting;
+    dialogOpen || showStart || showPreview || showPublish || showAccount || showInbox || showSettings || showVisitors || showVersions || showDeleted || !!sharing || !!invite || !!getting || !!rating;
   useEffect(() => {
     const press = (what: unknown) => {
       if (covered) return;
@@ -1841,6 +1854,25 @@ export default function Editor() {
             onRead={inbox.setRead}
             onRemove={inbox.remove}
             onClose={() => setShowInbox(false)}
+          />
+        )}
+
+        {rating && (
+          <RateDialog
+            start={rating}
+            title={site.title}
+            inbox={ownInbox}
+            owner={owner}
+            signedIn={!!user}
+            available={account.available}
+            onSignIn={signIn}
+            onSent={inbox.refresh}
+            onMessages={() => {
+              setRating(null);
+              setShowPreview(false);
+              setShowInbox(true);
+            }}
+            onClose={() => setRating(null)}
           />
         )}
 

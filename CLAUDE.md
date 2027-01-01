@@ -97,7 +97,7 @@ selecting a block moves the outline by `postMessage` rather than re-rendering.
 there adds a step to the browser's history, and Back stops leaving the editor.
 
 **The preview is sandboxed and the app cannot reach into it.** The two halves talk by
-`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:size`, `sb:history`, `sb:key`, `sb:ready`, `sb:file` and `sb:paste` come out, `sb:cmd` goes in.
+`postMessage`: `sb:edit`, `sb:sel`, `sb:move`, `sb:box`, `sb:size`, `sb:history`, `sb:key`, `sb:ready`, `sb:file`, `sb:paste` and `sb:rate` come out, `sb:cmd` and `sb:rated` go in.
 `allow-popups` and `allow-modals` are deliberately not granted. Anything that drags must
 bracket itself with `sb:dragging`, or the app will replace the document mid-drag and take
 away the handle the pointer is holding.
