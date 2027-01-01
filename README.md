@@ -433,12 +433,18 @@ question would shut it on whoever was typing.
 
 **Review us** — five stars for visitors to press, right there on the page. Picking one opens a box for a
 comment and a name, both optional, and it goes where contact form messages go: *Messages*, with the average
-at the top. Nobody but the owner sees them, so the page never claims a score. It can have a button for each place people
+at the top. Nobody but the owner sees who said what. The page shows the average and how many people it's from, unless *Average
+rating* says otherwise, and nothing at all until there's a rating. It can have a button for each place people
 can review you as well, like Google or Tripadvisor, or be only that: *What pressing a star does* chooses.
 
 Everybody gets the same page whatever they pick. Asking how many stars first, and showing only the happy ones the
 way to Google, is something Google forbids, and it isn't honest. To *show* what people have said, use a feature
 grid, or tell Blocky "add reviews".
+
+A published page is a file, so it asks `api/inbox/[id]` for the average each time it's opened. The answer is kept for a
+minute. Turning it off works at once, even on pages already published, because the server looks at the saved site
+before answering. Turning it on needs publishing again. Deleting a rating in *Messages* takes it out of the average, which is
+right for junk and dishonest for a bad one; the app says so when asked to delete one.
 
 A rating is kept as a message that starts with its stars and has no email address, which a form can't send, so it
 needed nothing new in the database. Nothing stops one person rating twice beyond the limit of five an hour: a

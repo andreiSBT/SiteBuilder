@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { visitorKey } from "./aiBudget";
 import { getPool } from "./db";
-import { VALID_INBOX } from "./site";
+import { migrate, showsAverage, VALID_INBOX } from "./site";
 
 /** Nobody writes to the same café six times in an hour. */
 const PER_SENDER_HOURLY = 5;
@@ -77,6 +77,32 @@ export async function addMessage(
     [inbox, message.name, message.email, message.phone, message.body, sender]
   );
   return "ok";
+}
+
+/**
+ * What a page says its average is. All of them are counted, not only the ones Messages shows.
+ *
+ * Nothing if the owner's saved copy says to keep it to themselves, so turning it off works
+ * at once, on pages already out there as well. A site that was never saved can't be asked.
+ */
+export async function averageRating(inbox: string): Promise<{ average: number; count: number } | null> {
+  if (!VALID_INBOX.test(inbox)) return null;
+  const pool = getPool();
+  const [saved, ratings] = await Promise.all([
+    pool.query(
+      `select p.site from projects p join inboxes i on i.user_id = p.user_id
+       where i.id = $1 and p.site->>'inbox' = i.id`,
+      [inbox]
+    ),
+    pool.query(
+      `select count(*)::int as count, avg(length(replace(left(body, 5), '☆', '')))::float as average
+       from messages where inbox_id = $1 and email = '' and body like '★%'`,
+      [inbox]
+    ),
+  ]);
+  if (saved.rows.length && !saved.rows.some((r) => showsAverage(migrate(r.site)))) return null;
+  const { count, average } = ratings.rows[0];
+  return count ? { count, average } : null;
 }
 
 const MINE = `inbox_id in (select id from inboxes where user_id = $1)`;

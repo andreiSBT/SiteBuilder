@@ -1,4 +1,4 @@
-import { addMessage, ratingBody } from "@/lib/inboxStore";
+import { addMessage, averageRating, ratingBody } from "@/lib/inboxStore";
 
 const MAX_BYTES = 20_000;
 
@@ -57,5 +57,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return reply({ ok: true });
   } catch {
     return reply({ error: "unavailable" }, 503);
+  }
+}
+
+/** The average rating, for a page that shows it. Kept for a minute, so a busy page asks the database once. */
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const headers = { "access-control-allow-origin": "*" };
+  try {
+    const found = await averageRating((await params).id);
+    return Response.json(found ?? { count: 0 }, {
+      headers: { ...headers, "cache-control": "public, max-age=0, s-maxage=60" },
+    });
+  } catch {
+    return Response.json({ error: "unavailable" }, { status: 503, headers });
   }
 }

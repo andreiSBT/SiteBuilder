@@ -77,7 +77,7 @@ export default function InboxDialog({
   const remove = async (message: Message) => {
     const ok = await dialog.confirm({
       title: `Delete the ${message.rating ? "rating" : "message"} from ${from(message)}?`,
-      message: "This can't be undone.",
+      message: message.rating ? "It comes out of your average too, on the page as well. This can't be undone." : "This can't be undone.",
       confirmLabel: "Delete",
       danger: true,
     });

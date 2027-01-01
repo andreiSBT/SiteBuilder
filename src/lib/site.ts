@@ -124,8 +124,12 @@ const isBlock = (b: Block) =>
  */
 const withRate = (block: Block): Block =>
   block.type === "review" && !("rate" in block.props)
-    ? { ...block, props: { ...BLOCKS.review.defaults(), rate: "no", ...block.props } }
+    ? { ...block, props: { ...BLOCKS.review.defaults(), rate: "no", average: "no", ...block.props } }
     : block;
+
+/** Does this site tell visitors its average? The server asks too, so that "only you see it" is true. */
+export const showsAverage = (site: Site) =>
+  site.pages.some((p) => p.blocks.some((b) => b.type === "review" && b.props.rate === "yes" && b.props.average === "yes"));
 
 /**
  * Accept anything that was ever written to localStorage or a project file and

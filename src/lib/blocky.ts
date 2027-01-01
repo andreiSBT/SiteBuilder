@@ -510,7 +510,7 @@ function step(asked: Asked, text: string, brief: Brief): Step | null {
       faq: "Check the answers are true for you.",
       image: "It's a stand-in photo. Drop yours onto the page.",
       gallery: "Those are stand-in photos. Swap in yours from the Block tab.",
-      review: "People press a star right on the page, and it turns up under Messages once you're signed in and published. For Google or Tripadvisor as well, add a place in the Block tab and paste its address.",
+      review: "People press a star right on the page, and it turns up under Messages once you're signed in and published. The average shows on the page. For Google or Tripadvisor as well, add a place in the Block tab and paste its address.",
       video: "Paste its address in the Block tab.",
       form: "Messages reach you once you're signed in and the site is published.",
     };

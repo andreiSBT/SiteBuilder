@@ -353,6 +353,14 @@ function ratingForm(p: BlockProps, stars: string, o?: RenderOpts): string {
       </form>`;
 }
 
+/**
+ * What people have given so far. A published page is a file, so it asks for the number when
+ * it's opened, and the line stays hidden until there is one: no ratings is not nought out of five.
+ */
+function averageLine(p: BlockProps, o?: RenderOpts): string {
+  return `<p class="rate__average" data-average${o?.edit ? "" : " hidden"}><span${edit(o, "averageLabel", "plain")}>${esc(p.averageLabel)}</span> <b>${o?.edit ? "– / 5" : ""}</b></p>`;
+}
+
 /** What each picture shape actually means, as a CSS aspect ratio. */
 const RATIOS: Record<string, string> = {
   wide: "16 / 9",
@@ -1061,6 +1069,17 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
         ],
       },
       {
+        key: "average",
+        label: "Average rating",
+        type: "select",
+        when: RATING,
+        options: [
+          { value: "no", label: "Only you see it" },
+          { value: "yes", label: "Shown on the page" },
+        ],
+      },
+      { key: "averageLabel", label: "Words before the average", type: "text", when: RATING },
+      {
         key: "stars",
         label: "Stars",
         type: "select",
@@ -1104,11 +1123,13 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       heading: "How did we do?",
       text: "Pick a star. It only takes a second.",
       rate: "yes",
+      average: "yes",
+      averageLabel: "Average rating",
       stars: "gold",
       messageLabel: "Anything you'd like to add?",
       nameLabel: "Your name, if you like",
       buttonText: "Send",
-      privacy: "This goes to us and isn't shown on the page.",
+      privacy: "Only we see what you write.",
       thanks: "Thank you. We read every one.",
       failed: "That didn't send. Please try again in a moment.",
       links: [],
@@ -1133,6 +1154,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       ${rating || stars === "none" ? "" : row}
       ${p.heading ? `<h2${edit(o, "heading")}>${richToHtml(p.heading)}</h2>` : ""}
       ${p.text ? `<div class="prose"${edit(o, "text")}>${richToHtml(p.text, { paragraphs: true })}</div>` : ""}
+      ${rating && p.average === "yes" ? averageLine(p, o) : ""}
       ${rating ? ratingForm(p, stars, o) : ""}
       ${buttons ? `<div class="review__links">\n        ${buttons}\n      </div>` : ""}
     </section>`;

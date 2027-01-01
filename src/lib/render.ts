@@ -6,7 +6,7 @@ import { blockDragScript } from "./dragBlocks";
 import { dropPicturesScript } from "./dropPictures";
 import { inlineEditorScript } from "./inlineEditor";
 import { richToText } from "./sanitize";
-import { reachesOwner, VALID_INBOX } from "./site";
+import { reachesOwner, showsAverage, VALID_INBOX } from "./site";
 import type { Page, Site } from "./types";
 
 /** A value written into a script, where "</script>" would end it early. */
@@ -394,6 +394,8 @@ const RATE_CSS = `
 .rate { max-width: 26em; margin-top: 14px; text-align: left; }
 .review--center .rate { margin-inline: auto; }
 .review--right .rate { margin-left: auto; }
+.rate__average { margin: 10px 0 0; color: var(--muted); }
+.rate__average b { color: var(--text); }
 .rate__stars { display: flex; margin: 0 -5px; color: #f0a500; }
 .review--center .rate__stars { justify-content: center; }
 .review--right .rate__stars { justify-content: flex-end; }
@@ -744,6 +746,22 @@ function aboutTags(site: Site): string {
   return tags.join("\n");
 }
 
+/** Part of the one below. Asking again after a rating skips the copy that's kept for a minute. */
+const AVERAGE_SCRIPT = `  function showAverage(again) {
+    if (!to) return;
+    fetch(to + (again ? "?after=" + Date.now() : ""), { credentials: "omit" }).then(function (response) {
+      return response.json();
+    }).then(function (found) {
+      if (!found.count) return;
+      Array.prototype.forEach.call(document.querySelectorAll("[data-average]"), function (line) {
+        line.querySelector("b").textContent = found.average.toFixed(1) + " / 5 (" + found.count + ")";
+        line.hidden = false;
+      });
+    }).catch(function () {});
+  }
+  showAverage();
+`;
+
 /**
  * Sends a contact form, wherever the page has ended up.
  *
@@ -760,7 +778,7 @@ function formScript(site: Site, origin: string, preview: boolean): string {
 (function () {
   var to = ${to};
   var preview = ${preview};
-  Array.prototype.forEach.call(document.querySelectorAll("[data-form]"), function (form) {
+${showsAverage(site) ? AVERAGE_SCRIPT : ""}  Array.prototype.forEach.call(document.querySelectorAll("[data-form]"), function (form) {
     var button = form.querySelector("button");
     var note = form.querySelector("[role=status]");
 
@@ -788,7 +806,7 @@ function formScript(site: Site, origin: string, preview: boolean): string {
         if (!response.ok) throw new Error(response.status);
         form.classList.add("form--sent");
         say(form.dataset.thanks);
-      }).catch(function () {
+${showsAverage(site) ? "        showAverage(true);\n" : ""}      }).catch(function () {
         // What they wrote is still there to try again with.
         button.disabled = false;
         say(form.dataset.failed);
