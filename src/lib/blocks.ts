@@ -340,7 +340,7 @@ function ratingForm(p: BlockProps, stars: string, o?: RenderOpts): string {
   const five = [1, 2, 3, 4, 5]
     .map((n) => (o?.edit ? `<span class="rate__star">★</span>` : `<label class="rate__star"><input type="radio" name="rating" value="${n}" aria-label="${n} / 5" required>★</label>`))
     .join("");
-  return `<form class="form rate" data-form data-thanks="${esc(p.thanks)}" data-failed="${esc(p.failed)}">
+  return `<form class="form rate" data-form data-thanks="${esc(p.thanks)}" data-already="${esc(p.already)}" data-failed="${esc(p.failed)}">
         <div class="rate__stars${stars === "accent" ? " stars--accent" : ""}" role="radiogroup" aria-label="★ 1–5">${five}</div>
         <div class="rate__more">
           <${wrap} class="field">${label("messageLabel")}<textarea name="message" rows="3" maxlength="2000"${inert}></textarea></${wrap}>
@@ -1094,6 +1094,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       { key: "buttonText", label: "Send button", type: "text", when: RATING },
       { key: "privacy", label: "Line about who sees it", type: "text", when: RATING },
       { key: "thanks", label: "Shown once it's sent", type: "text", when: RATING },
+      { key: "already", label: "Shown if they've rated before", type: "text", when: RATING },
       { key: "failed", label: "Shown if it doesn't send", type: "text", when: RATING },
       {
         key: "links",
@@ -1131,6 +1132,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       buttonText: "Send",
       privacy: "Only we see what you write.",
       thanks: "Thank you. We read every one.",
+      already: "You've already rated us. Thank you.",
       failed: "That didn't send. Please try again in a moment.",
       links: [],
       variant: "solid",

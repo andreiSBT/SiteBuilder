@@ -1,10 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { PoolClient } from "pg";
 import { visitorKey } from "./aiBudget";
 import { getPool } from "./db";
 import { migrate, showsAverage, VALID_INBOX } from "./site";
 
 /** Nobody writes to the same café six times in an hour. */
 const PER_SENDER_HOURLY = 5;
+/** One rating each in this many days. Any longer and their browser or address has changed anyway. */
+const RATE_AGAIN_DAYS = 30;
 /** Past this it's an attack, and the owner's inbox is no use to them anyway. */
 const PER_INBOX_DAILY = 200;
 /** For each site, so a busy one can't push another's messages out. */
@@ -50,12 +53,19 @@ export type NewMessage = { name: string; email: string; phone: string; body: str
 export async function addMessage(
   request: Request,
   inbox: string,
-  message: NewMessage
-): Promise<"ok" | "missing" | "too-many"> {
+  message: NewMessage,
+  rating = false
+): Promise<"ok" | "missing" | "too-many" | "already"> {
   if (!VALID_INBOX.test(inbox)) return "missing";
   const day = new Date().toISOString().slice(0, 10);
   const sender = createHash("sha256")
     .update(`${visitorKey(request)}:${day}`)
+    .digest("hex")
+    .slice(0, 16);
+  // Somebody rating is told apart by their browser too, the way visitors are, or a café's wifi
+  // would be one person. For this site alone, so nothing says they rated another as well.
+  const rater = createHash("sha256")
+    .update(`${visitorKey(request)}:${request.headers.get("user-agent") ?? ""}:${inbox}`)
     .digest("hex")
     .slice(0, 16);
 
@@ -63,7 +73,7 @@ export async function addMessage(
     `select
        (select count(*) from messages where inbox_id = i.id
           and created_at > now() - interval '1 day')::int as today,
-       (select count(*) from messages where inbox_id = i.id and sender = $2
+       (select count(*) from messages where inbox_id = i.id and left(sender, 16) = $2
           and created_at > now() - interval '1 hour')::int as theirs
      from inboxes i where i.id = $1`,
     [inbox, sender]
@@ -71,12 +81,36 @@ export async function addMessage(
   if (!rows[0]) return "missing";
   if (rows[0].today >= PER_INBOX_DAILY || rows[0].theirs >= PER_SENDER_HOURLY) return "too-many";
 
-  await getPool().query(
-    `insert into messages (inbox_id, name, email, phone, body, sender)
-     values ($1, $2, $3, $4, $5, $6)`,
-    [inbox, message.name, message.email, message.phone, message.body, sender]
-  );
-  return "ok";
+  const add = (db: Pick<PoolClient, "query">, from: string) =>
+    db.query(
+      `insert into messages (inbox_id, name, email, phone, body, sender)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [inbox, message.name, message.email, message.phone, message.body, from]
+    );
+  if (!rating) {
+    await add(getPool(), sender);
+    return "ok";
+  }
+
+  const db = await getPool().connect();
+  try {
+    await db.query("begin");
+    // One at a time for each person, or two sent together would both find nothing.
+    await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${inbox}:${rater}`]);
+    const before = await db.query(
+      `select 1 from messages where inbox_id = $1 and split_part(sender, '.', 2) = $2
+         and created_at > now() - make_interval(days => $3) limit 1`,
+      [inbox, rater, RATE_AGAIN_DAYS]
+    );
+    if (!before.rowCount) await add(db, `${sender}.${rater}`);
+    await db.query("commit");
+    return before.rowCount ? "already" : "ok";
+  } catch (error) {
+    await db.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+  }
 }
 
 /**

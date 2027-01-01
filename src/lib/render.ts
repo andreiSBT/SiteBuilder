@@ -803,7 +803,11 @@ ${showsAverage(site) ? AVERAGE_SCRIPT : ""}  Array.prototype.forEach.call(docume
         headers: { "Content-Type": "text/plain" },
         body: JSON.stringify(message)
       }).then(function (response) {
-        if (!response.ok) throw new Error(response.status);
+${rated ? `        if (response.status === 409) {
+          form.classList.add("form--sent");
+          return say(form.dataset.already || form.dataset.thanks);
+        }
+` : ""}        if (!response.ok) throw new Error(response.status);
         form.classList.add("form--sent");
         say(form.dataset.thanks);
 ${showsAverage(site) ? "        showAverage(true);\n" : ""}      }).catch(function () {

@@ -51,8 +51,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   try {
-    const result = await addMessage(request, id, message);
+    const result = await addMessage(request, id, message, rating !== null);
     if (result === "missing") return reply({ error: "no such form" }, 404);
+    if (result === "already") return reply({ error: "already rated" }, 409);
     if (result === "too-many") return reply({ error: "too many" }, 429);
     return reply({ ok: true });
   } catch {

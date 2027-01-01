@@ -122,10 +122,13 @@ const isBlock = (b: Block) =>
  * A review block from when all it could do was link somewhere. It carries on doing that,
  * with the words it would need if somebody switches the stars on.
  */
-const withRate = (block: Block): Block =>
-  block.type === "review" && !("rate" in block.props)
-    ? { ...block, props: { ...BLOCKS.review.defaults(), rate: "no", average: "no", ...block.props } }
-    : block;
+const withRate = (block: Block): Block => {
+  if (block.type !== "review") return block;
+  const words = BLOCKS.review.defaults();
+  if (!("rate" in block.props)) return { ...block, props: { ...words, rate: "no", average: "no", ...block.props } };
+  // From the first day there were stars, when anybody could rate twice.
+  return "already" in block.props ? block : { ...block, props: { ...block.props, already: words.already } };
+};
 
 /** Does this site tell visitors its average? The server asks too, so that "only you see it" is true. */
 export const showsAverage = (site: Site) =>

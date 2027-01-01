@@ -447,8 +447,12 @@ before answering. Turning it on needs publishing again. Deleting a rating in *Me
 right for junk and dishonest for a bad one; the app says so when asked to delete one.
 
 A rating is kept as a message that starts with its stars and has no email address, which a form can't send, so it
-needed nothing new in the database. Nothing stops one person rating twice beyond the limit of five an hour: a
-published page is sandboxed, and has nowhere to remember them.
+needed nothing new in the database.
+
+One person gets one rating every 30 days; a second try is told so and isn't counted. A published page is
+sandboxed and has nowhere to remember anybody, so they're told apart the way visitors are: a hash of their address
+and browser, made differently for each site. It's a good guess, not proof. Somebody determined can use another browser,
+and two people with the same phone on the same wifi look like one. By address alone, a whole café would have been one.
 
 **Videos** — a picture that links to the video, not a player. Published pages are sandboxed,
 and the players refuse to run in one. YouTube addresses bring their own picture.
