@@ -41,12 +41,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     phone: take("phone", 60),
     body: take("message", 5000),
   };
-  // Stars are enough by themselves, and nobody is asked who they are.
+  const reachable = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(message.email);
+  // The page asks for an email with the stars. One published before it did sends none, and still counts.
   const rating = "rating" in body ? Number(body.rating) : null;
   if (rating !== null) {
-    if (![1, 2, 3, 4, 5].includes(rating)) return reply({ error: "incomplete" }, 400);
-    Object.assign(message, { email: "", phone: message.body && take("public", 3) === "yes" ? MAY_SHOW : "", body: ratingBody(rating, message.body) });
-  } else if (!message.name || !message.body || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(message.email)) {
+    if (![1, 2, 3, 4, 5].includes(rating) || (message.email && !reachable)) return reply({ error: "incomplete" }, 400);
+    Object.assign(message, { phone: message.body && take("public", 3) === "yes" ? MAY_SHOW : "", body: ratingBody(rating, message.body) });
+  } else if (!message.name || !message.body || !reachable) {
     return reply({ error: "incomplete" }, 400);
   }
 

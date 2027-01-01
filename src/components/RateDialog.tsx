@@ -5,7 +5,7 @@ import Modal from "./Modal";
 import ModalWords from "./ModalWords";
 
 /** What came from the page: the star that was pressed, and in Preview whatever was typed under it. */
-export type Rating = { stars: number; message: string; name: string; done?: (result: "ok" | "already") => void };
+export type Rating = { stars: number; email: string; message: string; name: string; done?: (result: "ok" | "already") => void };
 
 const BOX =
   "mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
@@ -22,9 +22,8 @@ export default function RateDialog({
   inbox,
   comments,
   owner,
-  signedIn,
+  email: known,
   available,
-  onSignIn,
   onSent,
   onMessages,
   onClose,
@@ -35,25 +34,27 @@ export default function RateDialog({
   /** Whether the site shows the ones its owner picks. */
   comments: boolean;
   owner: string | null;
-  signedIn: boolean;
+  /** The address of whoever is signed in, to save them typing it. Nobody has to be. */
+  email?: string;
   available: boolean;
-  onSignIn: () => void;
   onSent: () => void;
   onMessages: () => void;
   onClose: () => void;
 }) {
   const [stars, setStars] = useState(start.stars);
+  const [email, setEmail] = useState(start.email || known || "");
   const [message, setMessage] = useState(start.message);
   const [name, setName] = useState(start.name);
-  const [state, setState] = useState<"asking" | "sending" | "ok" | "already" | "too-many" | "failed">("asking");
+  const [state, setState] = useState<"asking" | "sending" | "ok" | "already" | "too-many" | "failed" | "no-email">("asking");
 
   const send = async () => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setState("no-email");
     setState("sending");
     try {
       const response = await fetch(`/api/inbox/${inbox}`, {
         method: "POST",
         headers: { "Content-Type": "text/plain" },
-        body: JSON.stringify({ rating: String(stars), message, name, ...(comments ? { public: "yes" } : {}) }),
+        body: JSON.stringify({ rating: String(stars), email, message, name, ...(comments ? { public: "yes" } : {}) }),
       });
       const result = response.ok ? "ok" : response.status === 409 ? "already" : response.status === 429 ? "too-many" : "failed";
       setState(result);
@@ -64,13 +65,16 @@ export default function RateDialog({
     }
   };
 
-  const mine = signedIn && !owner;
+  const mine = !!known && !owner;
   let body;
   if (state === "ok") {
     body = (
       <ModalWords
         title={`${"★".repeat(stars)} Sent`}
-        text="It counts in the average, which can take a minute to change on the page."
+        text={
+          "It counts in the average, which can take a minute to change on the page." +
+          (mine || owner ? "" : " To read what people write, sign in any time.")
+        }
         button={mine ? "See it in Messages" : "Done"}
         onClick={mine ? onMessages : onClose}
       />
@@ -80,7 +84,7 @@ export default function RateDialog({
       <ModalWords
         title="You've already rated this site"
         text={
-          "Everybody gets one rating every 30 days, and that goes for you too." +
+          "Each person, and each email address, gets one rating every 30 days." +
           (mine ? " To change yours, delete it in Messages and rate again." : "")
         }
         button={mine ? "Open Messages" : "Done"}
@@ -90,17 +94,10 @@ export default function RateDialog({
   } else if (!inbox) {
     body = owner ? (
       <ModalWords title="Not just yet" text={`Ratings can't be sent until ${owner} has opened the site.`} />
-    ) : signedIn ? (
-      <ModalWords title="Connecting the stars…" text="This takes a moment. If it stays like this, check your internet connection." />
     ) : available ? (
-      <ModalWords
-        title="Sign in to use the stars"
-        text="Ratings are kept in your account, so there's nowhere to put one until you have."
-        button="Sign in with Google"
-        onClick={onSignIn}
-      />
+      <ModalWords title="Connecting the stars…" text="This takes a moment. If it stays like this, check your internet connection." />
     ) : (
-      <ModalWords title="The stars can't send anything here" text="They need an account to send to, and those aren't switched on." />
+      <ModalWords title="The stars can't send anything here" text="They need somewhere to send to, and that isn't switched on." />
     );
   } else {
     body = (
@@ -129,6 +126,28 @@ export default function RateDialog({
           ))}
         </div>
         <label className="mt-4 block text-xs font-medium text-slate-600">
+          Email
+          <input
+            data-native-undo
+            type="text"
+            inputMode="email"
+            maxLength={200}
+            autoComplete="off"
+            value={email}
+            aria-invalid={state === "no-email"}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (state === "no-email") setState("asking");
+            }}
+            className={BOX}
+          />
+        </label>
+        {state === "no-email" && (
+          <p role="alert" className="mt-1 text-xs font-medium text-red-600">
+            Write an email address, like name@example.com.
+          </p>
+        )}
+        <label className="mt-3 block text-xs font-medium text-slate-600">
           Comment (optional)
           <textarea
             data-native-undo
@@ -153,7 +172,7 @@ export default function RateDialog({
         </label>
         <p className="mt-3 text-xs leading-relaxed text-slate-500">
           This is a real rating. It goes to Messages and counts in the average, like a visitor&apos;s.
-          {comments && " The comment can go on the page, with the name, if it's picked there."}
+          {comments && " The comment can go on the page, with the name, if it's picked there. Never the email."}
         </p>
         {(state === "failed" || state === "too-many") && (
           <p role="alert" className="mt-2 text-xs font-medium text-red-600">

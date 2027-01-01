@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { PoolClient } from "pg";
 import { visitorKey } from "./aiBudget";
 import { getPool } from "./db";
@@ -9,6 +9,8 @@ import type { Site } from "./types";
 const PER_SENDER_HOURLY = 5;
 /** One rating each in this many days. Any longer and their browser or address has changed anyway. */
 const RATE_AGAIN_DAYS = 30;
+/** Inboxes one visitor can make in a day without signing in. */
+const LOOSE_DAILY = 20;
 /** Past this it's an attack, and the owner's inbox is no use to them anyway. */
 const PER_INBOX_DAILY = 200;
 /** For each site, so a busy one can't push another's messages out. */
@@ -40,14 +42,55 @@ export async function createInbox(userId: string, name: string): Promise<string>
   return id;
 }
 
+/** Shows that somebody made this inbox, for when they sign in. Derived, like the key to a page. */
+function looseKey(id: string): string {
+  const secret = process.env.SITE_EDIT_SECRET;
+  if (!secret) throw new Error("SITE_EDIT_SECRET is not set");
+  return createHmac("sha256", secret).update(`inbox:${id}`).digest("hex").slice(0, 32);
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+const dailyHash = (request: Request) =>
+  createHash("sha256").update(`${visitorKey(request)}:${today()}`).digest("hex").slice(0, 16);
+
+/** Somewhere for ratings to go before there's an account. Null if this visitor has made plenty. */
+export async function createLooseInbox(request: Request, name: string): Promise<{ id: string; key: string } | null> {
+  const id = randomBytes(10).toString("hex");
+  const key = looseKey(id);
+  const made = await getPool().query(
+    `insert into inboxes (id, user_id, name, maker)
+     select $1, null, $2, $3 where
+       (select count(*) from inboxes where maker = $3 and created_at > now() - interval '1 day') < $4`,
+    [id, name, dailyHash(request), LOOSE_DAILY]
+  );
+  return made.rowCount ? { id, key } : null;
+}
+
+/** Hand over the ones made before signing in. One that's somebody's already stays theirs. */
+export async function claimInboxes(userId: string, claims: { id: string; key: string }[]) {
+  const good = claims.filter(({ id, key }) => {
+    if (!VALID_INBOX.test(id)) return false;
+    const given = Buffer.from(key);
+    const expected = Buffer.from(looseKey(id));
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+  await getPool().query(`update inboxes set user_id = $1 where id = any($2) and user_id is null`, [
+    userId,
+    good.map((c) => c.id),
+  ]);
+}
+
 /**
- * A rating is kept as a message that opens with its stars and has no email address.
- * The form won't send without one, so nothing else can look like this.
+ * A rating is kept as a message that opens with its stars. What tells it from a contact form
+ * with stars typed in it is the sender, which has a second half, or no email at all:
+ * the first ones didn't ask for it, and a form won't send without.
  */
 export const ratingBody = (rating: number, words: string) => `${"★".repeat(rating)}${"☆".repeat(5 - rating)}\n${words}`;
 
-function readRating(email: string, body: string): { rating?: number; body: string } {
-  const found = email ? null : /^(★{1,5})☆{0,4}\n/.exec(body);
+const IS_RATING = `(email = '' or sender like '%.%') and body like '★%'`;
+
+function readRating(email: string, sender: string, body: string): { rating?: number; body: string } {
+  const found = email && !sender.includes(".") ? null : /^(★{1,5})☆{0,4}\n/.exec(body);
   return found ? { rating: found[1].length, body: body.slice(found[0].length) } : { body };
 }
 
@@ -69,11 +112,7 @@ export async function addMessage(
   rating = false
 ): Promise<"ok" | "missing" | "too-many" | "already"> {
   if (!VALID_INBOX.test(inbox)) return "missing";
-  const day = new Date().toISOString().slice(0, 10);
-  const sender = createHash("sha256")
-    .update(`${visitorKey(request)}:${day}`)
-    .digest("hex")
-    .slice(0, 16);
+  const sender = dailyHash(request);
   // Somebody rating is told apart by their browser too, the way visitors are, or a café's wifi
   // would be one person. For this site alone, so nothing says they rated another as well.
   const rater = createHash("sha256")
@@ -82,7 +121,7 @@ export async function addMessage(
     .slice(0, 16);
 
   const { rows } = await getPool().query(
-    `select
+    `select user_id,
        (select count(*) from messages where inbox_id = i.id
           and created_at > now() - interval '1 day')::int as today,
        (select count(*) from messages where inbox_id = i.id and left(sender, 16) = $2
@@ -90,7 +129,8 @@ export async function addMessage(
      from inboxes i where i.id = $1`,
     [inbox, sender]
   );
-  if (!rows[0]) return "missing";
+  // Nobody can read a message sent to nobody. Stars still count: the page shows their average.
+  if (!rows[0] || (!rating && !rows[0].user_id)) return "missing";
   if (rows[0].today >= PER_INBOX_DAILY || rows[0].theirs >= PER_SENDER_HOURLY) return "too-many";
 
   const add = (db: Pick<PoolClient, "query">, from: string) =>
@@ -107,12 +147,13 @@ export async function addMessage(
   const db = await getPool().connect();
   try {
     await db.query("begin");
-    // One at a time for each person, or two sent together would both find nothing.
-    await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${inbox}:${rater}`]);
+    // One at a time for each site, or two sent together would both find nothing.
+    await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [inbox]);
     const before = await db.query(
-      `select 1 from messages where inbox_id = $1 and split_part(sender, '.', 2) = $2
+      `select 1 from messages where inbox_id = $1 and ${IS_RATING}
+         and (split_part(sender, '.', 2) = $2 or ($4 <> '' and lower(email) = lower($4)))
          and created_at > now() - make_interval(days => $3) limit 1`,
-      [inbox, rater, RATE_AGAIN_DAYS]
+      [inbox, rater, RATE_AGAIN_DAYS, message.email]
     );
     if (!before.rowCount) await add(db, `${sender}.${rater}`);
     await db.query("commit");
@@ -145,11 +186,11 @@ export async function publicRatings(inbox: string): Promise<{ average?: number; 
     ),
     pool.query(
       `select count(*)::int as count, avg(length(replace(left(body, 5), '☆', '')))::float as average
-       from messages where inbox_id = $1 and email = '' and body like '★%'`,
+       from messages where inbox_id = $1 and ${IS_RATING}`,
       [inbox]
     ),
     pool.query(
-      `select name, body from messages where inbox_id = $1 and email = '' and body like '★%' and phone = $2
+      `select name, body from messages where inbox_id = $1 and ${IS_RATING} and phone = $2
        order by created_at desc, id desc limit $3`,
       [inbox, SHOWN_NOW, ON_PAGE]
     ),
@@ -158,7 +199,7 @@ export async function publicRatings(inbox: string): Promise<{ average?: number; 
   const wants = (shows: (site: Site) => boolean) => !sites.length || sites.some(shows);
   const { count, average } = ratings.rows[0];
   const comments = picked.rows.map((r) => {
-    const { rating, body } = readRating("", r.body);
+    const { rating, body } = readRating("", "", r.body);
     return { name: r.name, rating: rating!, text: body };
   });
   return {
@@ -204,10 +245,10 @@ export async function readInbox(userId: string) {
         site: r.site,
         name: r.name,
         email: r.email,
-        ...(readRating(r.email, r.body).rating
+        ...(readRating(r.email, r.sender, r.body).rating
           ? { phone: "", ...(r.phone ? { onPage: r.phone === SHOWN_NOW } : {}) }
           : { phone: r.phone }),
-        ...readRating(r.email, r.body),
+        ...readRating(r.email, r.sender, r.body),
         read: r.read_at !== null,
         at: r.created_at.getTime(),
       })
@@ -227,7 +268,7 @@ export async function markRead(userId: string, id: string, read: boolean) {
 export async function showComment(userId: string, id: string, shown: boolean) {
   await getPool().query(
     `update messages set phone = $3
-     where id = $2 and email = '' and body ~ '^★.*\\n.' and phone in ($4, $5) and ${MINE}`,
+     where id = $2 and ${IS_RATING} and body ~ '^★.*\\n.' and phone in ($4, $5) and ${MINE}`,
     [userId, id, shown ? SHOWN_NOW : MAY_SHOW, MAY_SHOW, SHOWN_NOW]
   );
 }

@@ -5,6 +5,17 @@ import type { Message } from "@/lib/inboxStore";
 
 const EVERY = 60_000;
 const NONE: Record<string, number> = {};
+/** Keys to inboxes made before signing in. Kept apart from the site, which goes into files other people get. */
+const LOOSE_KEY = "sitebuilder:inbox-keys:v1";
+
+function readLoose(): Record<string, string> {
+  try {
+    const kept = JSON.parse(localStorage.getItem(LOOSE_KEY) ?? "{}");
+    return kept && typeof kept === "object" ? kept : {};
+  } catch {
+    return {};
+  }
+}
 
 /** Messages from contact forms, for whoever is signed in. */
 export function useInbox(userId: string | null) {
@@ -16,9 +27,28 @@ export function useInbox(userId: string | null) {
     unreadIn: Record<string, number>;
   } | null>(null);
 
+  const [loose, setLoose] = useState<Record<string, string>>({});
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLoose(readLoose());
+  }, []);
+
   const refresh = useCallback(async () => {
     if (!userId) return;
     try {
+      // Made before signing in, so they're this person's now.
+      const claims = Object.entries(readLoose()).map(([id, key]) => ({ id, key }));
+      if (claims.length) {
+        const claimed = await fetch("/api/inbox", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ claims }),
+        });
+        if (claimed.ok) {
+          localStorage.removeItem(LOOSE_KEY);
+          setLoose({});
+        }
+      }
       const response = await fetch("/api/messages");
       if (response.ok) setData({ user: userId, ...(await response.json()) });
     } catch {
@@ -96,6 +126,11 @@ export function useInbox(userId: string | null) {
         });
         const made = response.ok ? await response.json() : null;
         if (typeof made?.id !== "string") return null;
+        if (typeof made.key === "string") {
+          const keys = { ...readLoose(), [made.id]: made.key };
+          localStorage.setItem(LOOSE_KEY, JSON.stringify(keys));
+          setLoose(keys);
+        }
         await refresh();
         return made.id;
       } catch {
@@ -109,6 +144,8 @@ export function useInbox(userId: string | null) {
   const mine = data && data.user === userId ? data : null;
   return {
     inboxes: mine?.inboxes ?? null,
+    /** Made here before signing in, so nobody can read what's in them yet. */
+    isLoose: (id?: string) => !!id && id in loose,
     messages: mine?.messages ?? [],
     unread: mine?.unread ?? 0,
     unreadIn: mine?.unreadIn ?? NONE,

@@ -39,6 +39,10 @@ create table if not exists inboxes (
   created_at timestamptz not null default now()
 );
 create index if not exists inboxes_user_idx on inboxes (user_id);
+-- Nobody's yet, when stars went on a site before anybody signed in. Whoever made it has
+-- its key, and signing in with that makes it theirs. Who made it is a daily hash, to ration them.
+alter table inboxes alter column user_id drop not null;
+alter table inboxes add column if not exists maker text;
 
 create table if not exists messages (
   id bigint generated always as identity primary key,

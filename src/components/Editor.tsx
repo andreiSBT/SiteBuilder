@@ -527,6 +527,8 @@ export default function Editor() {
 
   const inbox = useInbox(user?.id ?? null);
   const hasForm = site.pages.some((p) => p.blocks.some(reachesOwner));
+  const hasContact = site.pages.some((p) => p.blocks.some((b) => b.type === "form"));
+  const loose = inbox.isLoose(site.inbox);
   // A site opened from somebody else's file still sends to them.
   const inboxElsewhere =
     !!site.inbox && !!inbox.inboxes && !inbox.inboxes.includes(site.inbox);
@@ -549,13 +551,16 @@ export default function Editor() {
   // Waits for the inbox to load, which is also how we know there's a connection.
   // One that's really another site's gets its own, or both would show the same messages.
   const borrowed =
-    !!site.inbox && !!inbox.inboxes?.includes(site.inbox) && borrowsInbox(site, projectId, saved);
-  const needsInbox = hasForm && !owner && !!inbox.inboxes && (!site.inbox || borrowed);
+    !!site.inbox && (loose || !!inbox.inboxes?.includes(site.inbox)) && borrowsInbox(site, projectId, saved);
+  // Stars don't need an account. Not until they're used, though, or everybody who
+  // looked at a template would leave an empty inbox behind.
+  const starsNow = account.available && !user && hasForm && (!!rating || showPublish);
+  const needsInbox = hasForm && !owner && (!!inbox.inboxes || starsNow) && (!site.inbox || borrowed);
   useEffect(() => {
     if (!needsInbox) return;
-    const timer = window.setTimeout(connectForm, 400);
+    const timer = window.setTimeout(connectForm, starsNow ? 0 : 400);
     return () => window.clearTimeout(timer);
-  }, [needsInbox, connectForm]);
+  }, [needsInbox, starsNow, connectForm]);
   /** For this site alone. */
   const ownInbox = borrowed ? undefined : site.inbox;
   const unreadHere = (ownInbox && inbox.unreadIn[ownInbox]) || 0;
@@ -767,6 +772,7 @@ export default function Editor() {
         const from = e.source;
         setRating({
           stars: data.stars,
+          email: String(data.email ?? "").slice(0, 200),
           message: String(data.message ?? "").slice(0, 2000),
           name: String(data.name ?? "").slice(0, 200),
           done: (result) => from?.postMessage({ type: "sb:rated", result }, { targetOrigin: "*" }),
@@ -1865,9 +1871,8 @@ export default function Editor() {
             inbox={ownInbox}
             comments={showsComments(site)}
             owner={owner}
-            signedIn={!!user}
+            email={user?.email}
             available={account.available}
-            onSignIn={signIn}
             onSent={inbox.refresh}
             onMessages={() => {
               setRating(null);
@@ -1883,11 +1888,15 @@ export default function Editor() {
             site={site}
             owner={owner}
             warning={
-              hasForm && !site.inbox
-                ? "This site has a form or stars on it that aren't connected, so nobody will be able to send them. " +
+              hasContact && (!ownInbox || loose)
+                ? "This site has a contact form on it that isn't connected, so nobody will be able to send it. " +
                   (account.available
                     ? "Sign in first, and messages will come to you here."
                     : "It needs an account, and those aren't switched on here.")
+                : hasForm && !ownInbox
+                ? account.available
+                  ? "The stars are still being connected. Give them a moment, or nobody will be able to send a rating."
+                  : "The stars on this site have nowhere to send to, because accounts aren't switched on here."
                 : null
             }
             onPublished={(where, record) =>
@@ -2423,7 +2432,8 @@ export default function Editor() {
                   </div>
                   {reachesOwner(selected) && (
                     <FormStatus
-                      connected={!!site.inbox}
+                      stars={selected.type === "review"}
+                      connected={!!site.inbox && !loose}
                       elsewhere={inboxElsewhere}
                       owner={owner}
                       signedIn={!!user}
@@ -2545,6 +2555,7 @@ export default function Editor() {
 
 /** Says where a contact form's messages, or ratings, end up, before anybody relies on it. */
 function FormStatus({
+  stars,
   connected,
   elsewhere,
   owner,
@@ -2553,6 +2564,7 @@ function FormStatus({
   onSignIn,
   onTakeOver,
 }: {
+  stars: boolean;
   connected: boolean;
   elsewhere: boolean;
   /** Whose site it is, when it's somebody else's. Its messages are theirs too. */
@@ -2562,7 +2574,7 @@ function FormStatus({
   onSignIn: () => void;
   onTakeOver: () => void;
 }) {
-  const good = connected && (!elsewhere || !!owner);
+  const good = (connected && (!elsewhere || !!owner)) || (stars && !owner && !connected && !signedIn && available);
   const words = owner
     ? connected
       ? `Connected. What people send from here goes to ${owner}.`
@@ -2573,7 +2585,9 @@ function FormStatus({
       ? "Connected. They turn up under Messages, on the home page."
       : signedIn
         ? "Connecting this form to your account…"
-        : available
+        : available && stars
+          ? "The stars work as they are. To read what people write with them, sign in."
+          : available
           ? "Sign in to get the messages people send. Until then this form can't send anything."
           : "This form needs an account to send to, and those aren't switched on here.";
   const button = owner ? null : elsewhere && signedIn ? "Send them to me" : !connected && !signedIn && available ? "Sign in with Google" : null;

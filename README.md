@@ -431,8 +431,8 @@ block does a menu, or opening hours.
 editor they're always open and aren't really `<details>`, because pressing space in the
 question would shut it on whoever was typing.
 
-**Review us** — five stars for visitors to press, right there on the page. Picking one opens a box for a
-comment and a name, both optional, and it goes where contact form messages go: *Messages*, with the average
+**Review us** — five stars for visitors to press, right there on the page. Picking one asks for an email
+address, and a comment and a name if they like, and it goes where contact form messages go: *Messages*, with the average
 at the top. The page shows the average and how many people it's from, unless *Average
 rating* says otherwise, and nothing at all until there's a rating. It can have a button for each place people
 can review you as well, like Google or Tripadvisor, or be only that: *What pressing a star does* chooses.
@@ -454,10 +454,16 @@ page gets the newest thirty.
 
 Whether a comment may be shown is kept in the phone number's column, which a rating has no other use for.
 
-A rating is kept as a message that starts with its stars and has no email address, which a form can't send, so it
-needed nothing new in the database.
+A rating is kept as a message that starts with its stars. Its sender has a second half, which a contact form's never
+does, so typing stars into a form doesn't make one. Nobody signs in to rate, and the email isn't checked: it's
+there to write back to, and for telling people apart.
 
-One person gets one rating every 30 days; a second try is told so and isn't counted. A published page is
+The stars work before the owner has signed in, too. The inbox is made the first time it's needed, belongs to nobody,
+and has a key that stays in this browser, never in the site, because sites go into files other people get.
+Signing in hands it over with everything in it. A contact form doesn't get this: an average is some use to
+everybody, and a message nobody can read is only lost.
+
+One person gets one rating every 30 days, and so does one email address; a second try is told so and isn't counted. A published page is
 sandboxed and has nowhere to remember anybody, so they're told apart the way visitors are: a hash of their address
 and browser, made differently for each site. It's a good guess, not proof. Somebody determined can use another browser,
 and two people with the same phone on the same wifi look like one. By address alone, a whole café would have been one.

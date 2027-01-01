@@ -127,7 +127,7 @@ const withRate = (block: Block): Block => {
   const words = BLOCKS.review.defaults();
   if (!("rate" in block.props)) return { ...block, props: { ...words, rate: "no", average: "no", comments: "no", ...block.props } };
   // From when the stars could do less. What's new stays off: people were told nobody would see what they wrote.
-  return "comments" in block.props ? block : { ...block, props: { ...words, average: "no", comments: "no", ...block.props } };
+  return "comments" in block.props && "emailLabel" in block.props ? block : { ...block, props: { ...words, average: "no", comments: "no", ...block.props } };
 };
 
 const rates = (site: Site, key: "average" | "comments") =>

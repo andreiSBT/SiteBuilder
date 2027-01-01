@@ -823,7 +823,7 @@ ${asks ? RATINGS_SCRIPT : ""}  Array.prototype.forEach.call(document.querySelect
 ${rated && preview ? `      // The app asks whether it's meant, sends it, and says how it went.
       var star = form.querySelector("[type=radio]:checked");
       if (star) return parent.postMessage({
-        type: "sb:rate", stars: +star.value, message: form.elements.message.value, name: form.elements.name.value
+        type: "sb:rate", stars: +star.value, email: form.elements.email.value, message: form.elements.message.value, name: form.elements.name.value
       }, "*");
 ` : ""}      if (preview) return say("This is a preview, so nothing was sent.");
       if (!to) return say(form.dataset.failed);
@@ -1178,7 +1178,7 @@ ${inlineEditorScript()}${dropPicturesScript()}${blockDragScript()}${boxHandlesSc
     var star = e.target.closest(".rate__star");
     if (star) {
       var stars = Array.prototype.indexOf.call(star.parentNode.children, star) + 1;
-      parent.postMessage({ type: "sb:rate", stars: stars, message: "", name: "" }, "*");
+      parent.postMessage({ type: "sb:rate", stars: stars, email: "", message: "", name: "" }, "*");
     }
   });
 

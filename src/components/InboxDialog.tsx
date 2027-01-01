@@ -10,7 +10,7 @@ import Modal from "./Modal";
 const SHOWN = 200;
 
 const stars = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
-const from = (m: Message) => m.name || "Somebody";
+const from = (m: Message) => m.name || m.email || "Somebody";
 
 const action =
   "rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium transition hover:bg-slate-100";

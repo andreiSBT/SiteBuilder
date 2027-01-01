@@ -345,6 +345,7 @@ function ratingForm(p: BlockProps, stars: string, o?: RenderOpts): string {
   return `<form class="form rate" data-form data-thanks="${esc(p.thanks)}" data-already="${esc(p.already)}" data-failed="${esc(p.failed)}">
         <div class="rate__stars${stars === "accent" ? " stars--accent" : ""}" role="radiogroup" aria-label="★ 1–5">${five}</div>
         <div class="rate__more">
+          <${wrap} class="field">${label("emailLabel")}<input type="email" name="email" autocomplete="email" maxlength="200" required${inert}></${wrap}>
           <${wrap} class="field">${label("messageLabel")}<textarea name="message" rows="3" maxlength="2000"${inert}></textarea></${wrap}>
           <${wrap} class="field">${label("nameLabel")}<input name="name" autocomplete="name" maxlength="200"${inert}></${wrap}>
           ${o?.edit ? `<span class="btn"${edit(o, "buttonText", "plain")}>${esc(p.buttonText)}</span>` : `<button type="button" class="btn">${esc(p.buttonText)}</button>`}
@@ -356,7 +357,7 @@ function ratingForm(p: BlockProps, stars: string, o?: RenderOpts): string {
 }
 
 /** Never left out: a comment can only go on the page if whoever wrote it was told it might. */
-const PUBLIC_NOTE = "We may show your comment on this page, with your name if you give one.";
+const PUBLIC_NOTE = "We may show your comment on this page, with your name if you give one. Never your email.";
 
 /** The comments the owner has picked, fetched like the average is. */
 function commentList(p: BlockProps, o?: RenderOpts): string {
@@ -1111,6 +1112,7 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
           { value: "none", label: "No stars" },
         ],
       },
+      { key: "emailLabel", label: "Words above the box for an email", type: "text", when: RATING },
       { key: "messageLabel", label: "Words above the box for a comment", type: "text", when: RATING },
       { key: "nameLabel", label: "Words above the box for a name", type: "text", when: RATING },
       { key: "buttonText", label: "Send button", type: "text", when: RATING },
@@ -1152,10 +1154,11 @@ export const BLOCKS: Record<BlockType, BlockDef> = {
       comments: "yes",
       commentsLabel: "What people say",
       stars: "gold",
+      emailLabel: "Your email",
       messageLabel: "Anything you'd like to add?",
       nameLabel: "Your name, if you like",
       buttonText: "Send",
-      privacy: "Only we see what you write.",
+      privacy: "Only we see your email and what you write.",
       publicNote: PUBLIC_NOTE,
       thanks: "Thank you. We read every one.",
       already: "You've already rated us. Thank you.",
