@@ -2084,6 +2084,7 @@ export default function Editor() {
               sheet === "pages" || sheet === "add" ? "" : "max-lg:hidden"
             }`}
           >
+            <SheetBar title={sheet === "add" ? "Add" : "Pages"} onClose={() => setSheet(null)} />
             <Section className={sheet === "add" ? "max-lg:hidden" : ""} title={`Pages (${site.pages.length})`}>
               <div className="flex flex-col gap-1">
                 {site.pages.map((page, i) => (
@@ -2303,6 +2304,10 @@ export default function Editor() {
               sheet === "side" ? "" : "max-lg:hidden"
             }`}
           >
+            <SheetBar
+              title={tab === "block" ? "Block" : tab === "theme" ? "Theme" : "Blocky"}
+              onClose={() => setSheet(null)}
+            />
             <div className="flex border-b border-slate-200 max-lg:hidden">
               {(["block", "theme", "blocky"] as const).map((t) => (
                 <button
@@ -2707,6 +2712,24 @@ function blockLabel(block: Block): string {
 
 /** A side panel where there's no room for sides: the lower half of a phone. */
 const SHEET = "max-md:order-last max-md:h-[55%] max-md:w-full max-md:border-x-0 max-md:border-t";
+
+/** The top of a panel that can be put away. On a wide screen they're always there, so it isn't. */
+function SheetBar({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-slate-200 bg-white py-0.5 pl-3 pr-1 lg:hidden">
+      <span className="text-sm font-semibold">{title}</span>
+      <button
+        onClick={onClose}
+        aria-label={`Close ${title}`}
+        className="grid h-10 w-11 place-items-center rounded-md text-slate-600 transition hover:bg-slate-100"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+          <path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />
+        </svg>
+      </button>
+    </div>
+  );
+}
 
 function Section({
   title,

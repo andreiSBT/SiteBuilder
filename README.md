@@ -222,7 +222,7 @@ The panels either side of the page take 528 pixels, and a phone has about 390, s
 edited used to get nothing. Under 1024px wide they come up one at a time instead, from a bar along
 the bottom: **Pages**, **Add**, **Block**, **Theme** and **Blocky**. On a tablet, or a phone on its
 side, the panel sits beside the page. On a phone held upright it takes the lower half, so you can
-watch a colour change while you change it. Press the same button again to put it away. They're the
+watch a colour change while you change it. The X, or the same button again, puts it away. They're the
 same two `<aside>`s as on a wide screen, shown and hidden in CSS, and `sheet` in `Editor.tsx` says which.
 
 Tapping a block doesn't open its panel, because a tap is also how you start typing, and the page
