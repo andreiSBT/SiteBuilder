@@ -168,3 +168,6 @@ html:has(.sb-editor) { overscroll-behavior: none; }
   .sb-range::-webkit-slider-thumb { width: 24px; height: 24px; }
   .sb-range::-moz-range-thumb { width: 22px; height: 22px; }
 }
+
+/* A phone on its side has a notch where the words would start. */
+body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }

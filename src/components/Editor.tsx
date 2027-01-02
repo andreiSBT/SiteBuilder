@@ -45,6 +45,8 @@ import BlockyFace from "./BlockyFace";
 import FormatBar, { type Command, type SelectionState } from "./FormatBar";
 import HomePage from "./HomePage";
 import InboxDialog from "./InboxDialog";
+import InstallDialog from "./InstallDialog";
+import { useInstall } from "./useInstall";
 import Logo from "./Logo";
 import Menu from "./Menu";
 import { PreviewFrame, type PreviewDoc } from "./PreviewFrame";
@@ -172,6 +174,7 @@ export default function Editor() {
   const [showVisitors, setShowVisitors] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
+  const { canInstall, askInstall, showInstall, hideInstall } = useInstall();
   /** Letting people in on the open site, or giving it away. */
   const [sharing, setSharing] = useState<"join" | "hand" | null>(null);
   /** The link somebody arrived with. */
@@ -1702,7 +1705,7 @@ export default function Editor() {
       <ThemeContext.Provider value={site.theme}>
       <GoToPageContext.Provider value={goToPage}>
       <InlineSyncContext.Provider value={syncToPage}>
-      <div className={showStart ? "" : "sb-editor flex h-dvh flex-col bg-slate-100 text-slate-900"}>
+      <div className={showStart ? "" : "sb-editor flex h-dvh flex-col bg-white pb-[env(safe-area-inset-bottom)] text-slate-900"}>
         <input
           autoComplete="off"
           ref={fileInput}
@@ -1729,6 +1732,7 @@ export default function Editor() {
             onOpenFile={() => fileInput.current?.click()}
             onSettings={() => setShowSettings(true)}
             onGetPlan={(plan, yearly) => setGetting({ plan, yearly })}
+            onInstall={canInstall ? askInstall : undefined}
             account={
               account.status === "asking"
                 ? null
@@ -1783,6 +1787,7 @@ export default function Editor() {
             savedCount={saved.length}
             onBackup={() => downloadFile(makeBackup(), "sitebuilder-backup.json", "application/json")}
             onRestore={() => fileInput.current?.click()}
+            onInstall={canInstall ? askInstall : undefined}
             onAccount={() => {
               if (!user) return signIn();
               setShowSettings(false);
@@ -1794,6 +1799,10 @@ export default function Editor() {
             }}
             onClose={() => setShowSettings(false)}
           />
+        )}
+
+        {showInstall && (
+          <InstallDialog signedIn={!!user} savedCount={saved.length} onClose={hideInstall} />
         )}
 
         {/* Stays underneath while a plan is got, to come back to. */}
@@ -2064,6 +2073,7 @@ export default function Editor() {
                 { label: "Work together", onClick: () => setSharing("join") },
                 ...(owner ? [] : [{ label: "Hand it over", onClick: () => setSharing("hand") }]),
                 { label: "Settings", onClick: () => setShowSettings(true) },
+                ...(canInstall ? [{ label: "Install the app", onClick: askInstall }] : []),
                 ...(account.status === "asking"
                   ? []
                   : user

@@ -82,6 +82,7 @@ export default function SettingsDialog({
   savedCount,
   onBackup,
   onRestore,
+  onInstall,
   onAccount,
   onPlan,
   onClose,
@@ -94,6 +95,8 @@ export default function SettingsDialog({
   savedCount: number;
   onBackup: () => void;
   onRestore: () => void;
+  /** Not there once it's installed. */
+  onInstall?: () => void;
   /** Shows the account, or offers to sign in. */
   onAccount: () => void;
   onPlan: () => void;
@@ -213,6 +216,16 @@ export default function SettingsDialog({
               onClick={onAccount}
             />
           </Part>
+
+          {onInstall && (
+            <Part title="App">
+              <Row
+                words="Give Sitebuilder an icon of its own, and open it without the browser around it."
+                button="Install"
+                onClick={onInstall}
+              />
+            </Part>
+          )}
 
           <Part title="Backup">
             <div className="flex flex-col gap-2">

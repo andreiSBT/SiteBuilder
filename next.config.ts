@@ -7,6 +7,15 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/ai/*": ["./node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/**/*"],
   },
+  // Kept by nobody, or a mended one wouldn't reach the people who have a broken one.
+  async headers() {
+    return [
+      {
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],
+      },
+    ];
+  },
 };
 
 export default nextConfig;
