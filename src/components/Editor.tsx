@@ -772,7 +772,7 @@ export default function Editor() {
         const box = previewFrame.current?.getBoundingClientRect();
         setSelection({
           ...(data as SelectionState),
-          frame: { top: box?.top ?? 0, left: box?.left ?? 0 },
+          frame: { top: box?.top ?? 0, left: box?.left ?? 0, width: box?.width ?? 0 },
         });
       } else if (data?.type === "sb:external") {
         // A link that leaves the site — ask before following it.

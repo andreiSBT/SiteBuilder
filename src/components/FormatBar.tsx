@@ -17,7 +17,7 @@ export type SelectionState = {
   /** Where the words are, in the preview frame's own coordinates. */
   rect: { top: number; left: number; width: number; height: number };
   /** Where that frame is on screen, so the two can be added together. */
-  frame: { top: number; left: number };
+  frame: { top: number; left: number; width: number };
   font: string;
   size: string;
   /** The link the caret is inside, if it's inside one. */
@@ -160,14 +160,18 @@ export default function FormatBar({
   // the right-hand edge.
   let top =
     wanted.top < 8 ? selection.frame.top + selection.rect.top + selection.rect.height + 8 : wanted.top;
-  const left = Math.max(8, Math.min(wanted.left, viewport.width - 470));
+  // Under 1024px a panel can be up beside the page, and this stays off it.
+  const small = viewport.width < 1024;
+  const pageRight = small ? selection.frame.left + selection.frame.width : viewport.width;
+  // Its buttons are bigger for fingers, so it's longer there.
+  const left = Math.max(8, Math.min(wanted.left, pageRight - (small ? 560 : 470)));
 
   // Too narrow for one row, so it's two, right across. Under the words, because
   // a phone puts its own Copy and Paste over them.
-  const narrow = viewport.width < 486;
+  const narrow = small && selection.frame.width < 576;
+  // With only a caret nearly all of it is greyed out, and it's in the way.
+  if (small && nothingSelected && !existing && !showLink && !showColor) return null;
   if (narrow) {
-    // With only a caret nearly all of it is greyed out, and it's in the way.
-    if (nothingSelected && !existing && !showLink && !showColor) return null;
     const start = selection.frame.top + selection.rect.top;
     const needs = showLink || showColor ? 350 : 96;
     const under = start + selection.rect.height + 14;
@@ -179,7 +183,7 @@ export default function FormatBar({
   return createPortal(
     <div
       className="fixed z-[95] flex flex-col"
-      style={narrow ? { top, left: 8, right: 8 } : { top, left }}
+      style={narrow ? { top, left: selection.frame.left + 8, width: selection.frame.width - 16 } : { top, left }}
       onMouseDown={(e) => {
         // Pressing a button mustn't take the caret out of the page. A box you
         // type in has to be let through, though: cancelling that press left the
