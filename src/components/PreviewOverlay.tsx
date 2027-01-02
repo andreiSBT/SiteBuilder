@@ -45,7 +45,7 @@ export default function PreviewOverlay({ site, startSlug, onClose }: Props) {
   const width = device === "mobile" ? 390 : device === "tablet" ? 820 : "100%";
 
   return (
-    <div className="sb-own-palette fixed inset-0 z-50 flex flex-col bg-slate-900">
+    <div className="sb-own-palette fixed inset-0 z-50 flex flex-col bg-slate-900 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <header className="flex items-center gap-3 border-b border-slate-700 bg-slate-800 px-4 py-2.5 text-white">
         <span className="text-sm font-semibold">Preview</span>
         <span className="hidden text-xs text-slate-400 sm:inline">

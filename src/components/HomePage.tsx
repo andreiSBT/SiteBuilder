@@ -39,6 +39,8 @@ type Props = {
   onOpenFile: () => void;
   onSettings: () => void;
   onGetPlan: (plan: PaidPlan, yearly: boolean) => void;
+  /** Not there once it's installed. */
+  onInstall?: () => void;
   /** Left out until we know whether anyone is signed in. */
   account: {
     user: { email: string } | null;
@@ -67,6 +69,7 @@ export default function HomePage({
   onOpenFile,
   onSettings,
   onGetPlan,
+  onInstall,
   account,
 }: Props) {
   const unsaved = current && !current.projectId ? current.site : null;
@@ -224,7 +227,14 @@ export default function HomePage({
 
       <footer className="border-t border-slate-200">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-7 text-sm text-slate-500">
-          <span>Sitebuilder</span>
+          <span className="flex items-center gap-4">
+            Sitebuilder
+            {onInstall && (
+              <button onClick={onInstall} className="font-medium text-indigo-700 hover:underline">
+                Install the app
+              </button>
+            )}
+          </span>
           <span>Every site pictured here is a real one, drawn by the same code that exports it.</span>
         </div>
       </footer>

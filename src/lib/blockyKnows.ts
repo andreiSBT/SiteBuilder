@@ -187,6 +187,10 @@ KNOWS.unshift(
     say: "There's nobody to ring, but I'm always here. If a change goes wrong, Undo takes it back, and your published page stays up.",
   },
   {
+    ask: /\b(install|home ?screen|(?:app|play) store|without (?:the |any )?(?:internet|wi-?fi)|(?:work|use|open|edit|build)\w* (?:\w+ ){0,3}offline)\b/i,
+    say: "You can install me and everything else here as an app: press Install the app, in the ⋯ menu. It gets its own icon, and opens without the internet. Publishing and signing in still need it.",
+  },
+  {
     ask: /\b(phones?|mobile|tablet|ipad)\b/i,
     say: "Your site fits itself to phones on its own. The phone button at the top shows you how it'll look. You can build on a phone as well: everything from the sides is in the bar along the bottom.",
     open: "preview",

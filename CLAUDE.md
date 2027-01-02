@@ -131,6 +131,9 @@ free; anything that bypasses `previewHtml()` loses it.
 **A published page is written with `storePage()` and read with `readPage()`.** Its first line may be a
 password, and writing the page any other way takes that off and shows it to everybody.
 
+**`public/sw.js` answers for the app's page and `/_next/static/`, and nothing else.** Published sites and
+`/api` come from the same address, and a kept copy would outlive an edit, a password or taking it down.
+
 **Saved sites go through `saveProject()`.** It marks a synced one as changed, which is what
 sends it to the account. Writing to the list any other way loses the change at the next sync.
 A route that changes an account's data checks `fromHere()` as well as `whoIs()`: published

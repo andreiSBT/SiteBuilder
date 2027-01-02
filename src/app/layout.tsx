@@ -16,12 +16,16 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Sitebuilder",
   description: "Build a website out of blocks, then put it online.",
+  appleWebApp: { title: "Sitebuilder", capable: true, statusBarStyle: "default" },
 };
 
 // Tints the browser's own chrome on phones, so the app doesn't sit in a
 // mismatched white bar.
 export const viewport: Viewport = {
   themeColor: "#6366f1",
+  // Installed on an iPhone it reaches the edges of the screen, so globals.css and the
+  // editor keep clear of the notch and the bar at the bottom.
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

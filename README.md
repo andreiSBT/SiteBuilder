@@ -216,6 +216,19 @@ that looked right and ignored every click.
 The toolbar keeps what's used all the time: undo, redo, phone size, Preview and Publish.
 Everything else is behind the dots, which get a red spot when there's a message waiting.
 
+### As an app
+
+Sitebuilder can be installed, on a phone or a computer: it gets an icon and opens with no browser
+around it. **Install the app** is in the ⋯ menu, in Settings and at the foot of the home page, and goes
+away once it's done. Chrome and Edge let a button do it (`install.ts`). An iPhone doesn't, so there
+`InstallDialog.tsx` says which buttons to press. An installed app on an iPhone also has storage of its
+own and starts empty, so it says how to bring your sites.
+
+`public/sw.js` is what opens it with no internet. It keeps the app's one page and the files that page
+asks for, and always tries for a newer one first. Published sites come from the same address, so it's
+written to leave everything else alone: a kept copy of somebody's page would go on being shown after
+they'd changed it, put a password on it or taken it down. It's only there in a production build.
+
 ### On a phone
 
 The panels either side of the page take 528 pixels, and a phone has about 390, so the page being
