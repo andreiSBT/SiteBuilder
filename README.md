@@ -256,7 +256,7 @@ off a site.
 
 ## Templates
 
-The home page has nine templates, or Blank, and **Home** in the toolbar goes back to it any
+The home page has nine templates, or Blank, which is also what **Start a new one** at the top opens, and **Home** in the toolbar goes back to it any
 time. Opening another site can't lose the one that's open: if it's been changed it's saved
 first, and if that's switched off, or there's no room, you're asked.
 

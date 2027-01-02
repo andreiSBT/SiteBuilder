@@ -1635,7 +1635,8 @@ export default function Editor() {
     setActivePageId(next.pages[0].id);
     setSelectedId(null);
     setTab("block");
-    setSheet(null);
+    // An empty page on a phone is a white screen with nothing on it to press.
+    setSheet(next.pages[0].blocks.length === 0 ? "add" : null);
     setIsFirstRun(false);
     setShowStart(false);
   };

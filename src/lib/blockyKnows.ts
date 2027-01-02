@@ -154,7 +154,7 @@ KNOWS.unshift(
   },
   {
     ask: /\b(start (?:over|again|afresh)|from scratch|delete everything|wipe it)\b/i,
-    say: "Press Home at the top left and choose Blank, or tell me there what you're making. Save this one first if you want to keep it.",
+    say: "Press Home at the top left, then Start a new one for an empty site. You can also pick a template there, or tell me what you're making. Save this one first if you want to keep it.",
   },
   {
     ask: /\b((?:did|have) you (?:just )?(?:do|done|change|changed)|where did|disappeared|has gone|it was there)\b/i,

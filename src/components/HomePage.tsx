@@ -121,7 +121,7 @@ export default function HomePage({
                   {current ? `Carry on with ${current.site.title}` : "Start a website"}
                 </button>
                 <button
-                  onClick={current ? showTemplates : onOpenFile}
+                  onClick={current ? () => onPickTemplate(BLANK.build()) : onOpenFile}
                   className="rounded-lg border border-indigo-300 px-5 py-3 text-[15px] font-semibold text-white transition hover:bg-indigo-700"
                 >
                   {current ? "Start a new one" : "Open a file"}
@@ -241,6 +241,9 @@ export default function HomePage({
     </div>
   );
 }
+
+/** What "Start a new one" starts. */
+const BLANK = TEMPLATES.find((template) => template.id === "blank")!;
 
 /** Built once: the ids inside are random, and nothing here is edited. */
 const EXAMPLES = TEMPLATES.map((template) => ({ template, site: template.build() }));
