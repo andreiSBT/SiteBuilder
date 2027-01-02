@@ -147,6 +147,11 @@ export default function Editor() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const showWhenDrawn = useRef<string | null>(null);
   const [tab, setTab] = useState<"block" | "theme" | "blocky">("block");
+  /**
+   * Which panel is up when there's only room for one. Wide screens have them all
+   * open all the time and never look at this. "side" is whichever `tab` says.
+   */
+  const [sheet, setSheet] = useState<"pages" | "add" | "side" | null>(null);
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [loaded, setLoaded] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -596,6 +601,11 @@ export default function Editor() {
     else previewFrame.current?.contentWindow?.postMessage({ type: "sb:cmd", cmd: "reveal", value: id }, "*");
   }, []);
 
+  // A panel coming up takes half the page away, often the half with the block in it.
+  useEffect(() => {
+    if (sheet === "side" && tab === "block" && selectedId) showBlock(selectedId, false);
+  }, [sheet, tab, selectedId, showBlock]);
+
   /**
    * A picture dropped on the page goes into the image it landed on, or after whatever
    * else it landed on. `alwaysNew` is for one that mustn't take another's place.
@@ -762,7 +772,7 @@ export default function Editor() {
         const box = previewFrame.current?.getBoundingClientRect();
         setSelection({
           ...(data as SelectionState),
-          frame: { top: box?.top ?? 0, left: box?.left ?? 0 },
+          frame: { top: box?.top ?? 0, left: box?.left ?? 0, width: box?.width ?? 0 },
         });
       } else if (data?.type === "sb:external") {
         // A link that leaves the site — ask before following it.
@@ -874,6 +884,11 @@ export default function Editor() {
 
   const addBlock = (type: BlockType) => {
     const block = newBlock(type);
+    // The panel it was picked from is covering the place it went.
+    if (sheet) {
+      setSheet(null);
+      showBlock(block.id, true);
+    }
     updateActivePage((page) => {
       // Footers belong at the bottom; everything else lands after the selection.
       const at = page.blocks.findIndex((b) => b.id === selectedId);
@@ -1005,7 +1020,10 @@ export default function Editor() {
     else if (window === "versions") setShowVersions(true);
     else if (window === "together") setSharing("join");
     else if (window === "handover") setSharing(owner ? "join" : "hand");
-    else if (window === "theme") setTab("theme");
+    else if (window === "theme") {
+      setTab("theme");
+      setSheet("side");
+    }
     else if (window === "download") download();
     else if (!user) signIn();
     else if (window === "messages") setShowInbox(true);
@@ -1505,6 +1523,8 @@ export default function Editor() {
   const paletteHandlers = (type: BlockType) => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       if (e.button !== 0) return;
+      // Where the palette is a panel over the page, a finger on it is scrolling.
+      if (e.pointerType === "touch" && !window.matchMedia("(min-width: 64rem)").matches) return;
       paletteDrag.current = {
         type,
         pointerId: e.pointerId,
@@ -1612,6 +1632,7 @@ export default function Editor() {
     setActivePageId(next.pages[0].id);
     setSelectedId(null);
     setTab("block");
+    setSheet(null);
     setIsFirstRun(false);
     setShowStart(false);
   };
@@ -1681,7 +1702,7 @@ export default function Editor() {
       <ThemeContext.Provider value={site.theme}>
       <GoToPageContext.Provider value={goToPage}>
       <InlineSyncContext.Provider value={syncToPage}>
-      <div className={showStart ? "" : "flex h-screen flex-col bg-slate-100 text-slate-900"}>
+      <div className={showStart ? "" : "sb-editor flex h-dvh flex-col bg-slate-100 text-slate-900"}>
         <input
           autoComplete="off"
           ref={fileInput}
@@ -1932,23 +1953,23 @@ export default function Editor() {
         {!showStart && (
         <>
         {/* Toolbar: what's needed all the time. The rest is behind the dots. */}
-        <header className="flex items-center gap-2 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2">
+        <header className="flex items-center gap-1 whitespace-nowrap border-b border-slate-200 bg-white px-2 py-2 sm:gap-2 sm:px-3">
           <Tip label="Home: your sites, and new ones">
             <button
               onClick={goHome}
               aria-label="Home"
-              className="flex shrink-0 items-center gap-1.5 rounded-md py-1 pl-1 pr-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100"
+              className="flex shrink-0 items-center gap-1.5 rounded-md p-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 sm:py-1 sm:pl-1 sm:pr-2"
             >
               <Logo size={24} />
-              Home
+              <span className="hidden sm:inline">Home</span>
             </button>
           </Tip>
-          <span className="h-5 w-px shrink-0 bg-slate-200" />
+          <span className="hidden h-5 w-px shrink-0 bg-slate-200 sm:block" />
           <input
             autoComplete="off"
             value={site.title}
             onChange={(e) => setSite((s) => ({ ...s, title: e.target.value }))}
-            className="w-32 rounded-md border border-transparent px-2 py-1 text-sm font-medium hover:border-slate-200 focus:border-indigo-500 focus:outline-none lg:w-44"
+            className="w-0 min-w-0 flex-1 text-ellipsis rounded-md border border-transparent px-1 py-1 text-sm font-medium hover:border-slate-200 focus:border-indigo-500 focus:outline-none sm:w-32 sm:flex-none sm:px-2 lg:w-44"
             aria-label="Site title"
           />
           <Tip
@@ -1964,7 +1985,10 @@ export default function Editor() {
           >
             <button
               onClick={saveToApp}
+              // On a phone it's in the menu instead, unless something's wrong.
               className={`shrink-0 rounded-md px-1.5 py-1 text-xs transition hover:bg-slate-100 ${
+                saveState === "error" ? "" : "max-sm:hidden"
+              } ${
                 saveState === "error"
                   ? "text-rose-600"
                   : saveState === "saved"
@@ -1983,25 +2007,30 @@ export default function Editor() {
             <ToolbarIcon title="Redo" keys="⌘Y" disabled={!redoTo} onClick={() => step(true)}>
               <TurnArrow forward />
             </ToolbarIcon>
-            <ToolbarIcon
-              title="Phone size"
-              pressed={device === "mobile"}
-              onClick={() => setDevice((d) => (d === "mobile" ? "desktop" : "mobile"))}
-            >
-              <Phone />
-            </ToolbarIcon>
+            {/* On a phone it's that size already. */}
+            <span className="hidden md:block">
+              <ToolbarIcon
+                title="Phone size"
+                pressed={device === "mobile"}
+                onClick={() => setDevice((d) => (d === "mobile" ? "desktop" : "mobile"))}
+              >
+                <Phone />
+              </ToolbarIcon>
+            </span>
           </div>
-          <span className="h-5 w-px shrink-0 bg-slate-200" />
-          <div className="flex shrink-0 items-center gap-2">
+          <span className="hidden h-5 w-px shrink-0 bg-slate-200 sm:block" />
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <button
               onClick={() => setShowPreview(true)}
-              className="rounded-md px-3 py-1.5 text-[13px] font-medium text-slate-700 transition hover:bg-slate-100"
+              aria-label="Preview"
+              className="rounded-md px-2 py-1.5 text-[13px] font-medium text-slate-700 transition hover:bg-slate-100 sm:px-3"
             >
-              Preview
+              <Eye />
+              <span className="hidden sm:inline">Preview</span>
             </button>
             <button
               onClick={() => setShowPublish(true)}
-              className={`rounded-md border px-3.5 py-1.5 text-[13px] font-semibold transition ${
+              className={`rounded-md border px-3 py-1.5 text-[13px] font-semibold transition sm:px-3.5 ${
                 liveAddress
                   ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
                   : "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
@@ -2013,7 +2042,16 @@ export default function Editor() {
               label="More"
               dot={unreadHere > 0 || !!account.syncError}
               items={[
-                { label: "Save", hint: "⌘S", onClick: saveToApp },
+                {
+                  label: "Save",
+                  hint: (
+                    <>
+                      <span className="max-sm:hidden">⌘S</span>
+                      <span className="sm:hidden">{projectId && !changed ? "Saved" : "Not saved"}</span>
+                    </>
+                  ),
+                  onClick: saveToApp,
+                },
                 { label: "Save a copy", onClick: saveCopy },
                 { label: "Download as a file", onClick: download },
                 { label: "Open a file", onClick: () => fileInput.current?.click() },
@@ -2036,10 +2074,18 @@ export default function Editor() {
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1">
+        {/* Side by side when there's room. Under 1024px only one panel is up at a
+            time, chosen from the bar at the bottom: beside the page on a tablet,
+            under it on a phone, so what's being changed stays in sight. */}
+        <div className="flex min-h-0 flex-1 max-md:flex-col">
           {/* Left: pages, palette, layers */}
-          <aside className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white">
-            <Section title={`Pages (${site.pages.length})`}>
+          <aside
+            className={`flex w-60 shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-slate-200 bg-white ${SHEET} ${
+              sheet === "pages" || sheet === "add" ? "" : "max-lg:hidden"
+            }`}
+          >
+            <SheetBar title={sheet === "add" ? "Add" : "Pages"} onClose={() => setSheet(null)} />
+            <Section className={sheet === "add" ? "max-lg:hidden" : ""} title={`Pages (${site.pages.length})`}>
               <div className="flex flex-col gap-1">
                 {site.pages.map((page, i) => (
                   <div
@@ -2084,7 +2130,7 @@ export default function Editor() {
                       <>
                         <span className="text-slate-400">▤</span>
                         <span className="flex-1 truncate font-medium">{page.name}</span>
-                        <span className="hidden gap-0.5 group-hover:flex">
+                        <span className="hidden gap-0.5 group-hover:flex pointer-coarse:flex">
                           <IconBtn
                             title="Rename"
                             onClick={(e) => {
@@ -2143,13 +2189,13 @@ export default function Editor() {
               )}
             </Section>
 
-            <Section title="Add a block">
-              <div className="grid grid-cols-2 gap-1.5">
+            <Section className={sheet === "add" ? "" : "max-lg:hidden"} title="Add a block">
+              <div className="grid grid-cols-2 gap-1.5 max-md:grid-cols-3">
                 {BLOCK_ORDER.map((type) => (
                   <Tip key={type} label={`${BLOCKS[type].description} — click to add, or drag onto the page`}>
                     <button
                       {...paletteHandlers(type)}
-                      className="flex touch-none flex-col items-start gap-0.5 rounded-md border border-slate-200 px-2 py-1.5 text-left transition hover:border-indigo-400 hover:bg-indigo-50"
+                      className="flex flex-col items-start lg:touch-none gap-0.5 rounded-md border border-slate-200 px-2 py-1.5 text-left transition hover:border-indigo-400 hover:bg-indigo-50"
                     >
                       <span className="text-base leading-none text-indigo-600">
                         {BLOCKS[type].icon}
@@ -2163,7 +2209,7 @@ export default function Editor() {
               </div>
             </Section>
 
-            <Section title={`${activePage?.name ?? "Page"} — blocks (${blocks.length})`}>
+            <Section className={sheet === "add" ? "max-lg:hidden" : ""} title={`${activePage?.name ?? "Page"} — blocks (${blocks.length})`}>
               <div className="flex flex-col gap-1">
                 {blocks.map((block, i) => (
                   <div
@@ -2179,6 +2225,7 @@ export default function Editor() {
                     onClick={() => {
                       setSelectedId(block.id);
                       setTab("block");
+                      if (sheet) setSheet("side");
                     }}
                     className={`group flex cursor-grab items-center gap-2 rounded-md border px-2 py-1.5 text-xs transition ${
                       selectedId === block.id
@@ -2189,7 +2236,7 @@ export default function Editor() {
                     <span className="text-slate-400">⋮⋮</span>
                     <span className="text-indigo-600">{blockDef(block.type).icon}</span>
                     <span className="flex-1 truncate font-medium">{blockLabel(block)}</span>
-                    <span className="hidden gap-0.5 group-hover:flex">
+                    <span className="hidden gap-0.5 group-hover:flex pointer-coarse:flex">
                       <IconBtn
                         title="Duplicate"
                         onClick={(e) => {
@@ -2222,9 +2269,9 @@ export default function Editor() {
           </aside>
 
           {/* Middle: live preview */}
-          <main className="min-w-0 flex-1 overflow-auto bg-slate-200 p-6">
+          <main className="min-h-0 min-w-0 flex-1 overflow-auto bg-slate-200 md:p-4 lg:p-6">
             <div
-              className="mx-auto h-full rounded-xl bg-white shadow-lg ring-1 ring-slate-300/60 transition-all"
+              className="mx-auto h-full bg-white shadow-lg ring-1 md:rounded-xl ring-slate-300/60 transition-all"
               style={{ maxWidth: device === "mobile" ? 390 : 1200 }}
             >
               {selection?.active &&
@@ -2252,8 +2299,16 @@ export default function Editor() {
           </main>
 
           {/* Right: inspector */}
-          <aside className="flex w-72 shrink-0 flex-col border-l border-slate-200 bg-white">
-            <div className="flex border-b border-slate-200">
+          <aside
+            className={`flex w-72 shrink-0 flex-col border-l border-slate-200 bg-white ${SHEET} ${
+              sheet === "side" ? "" : "max-lg:hidden"
+            }`}
+          >
+            <SheetBar
+              title={tab === "block" ? "Block" : tab === "theme" ? "Theme" : "Blocky"}
+              onClose={() => setSheet(null)}
+            />
+            <div className="flex border-b border-slate-200 max-lg:hidden">
               {(["block", "theme", "blocky"] as const).map((t) => (
                 <button
                   key={t}
@@ -2454,7 +2509,8 @@ export default function Editor() {
                 </>
               ) : (
                 <p className="py-8 text-center text-xs leading-relaxed text-slate-400">
-                  Click a block in the preview
+                  <span className="pointer-coarse:hidden">Click</span>
+                  <span className="hidden pointer-coarse:inline">Tap</span> a block in the preview
                   <br />
                   to edit it.
                 </p>
@@ -2463,7 +2519,7 @@ export default function Editor() {
 
             {/* Always says where the site stands, so the corner is never a
                 blank space you have to guess about. */}
-            <footer className="border-t border-slate-200 bg-slate-50 px-3 py-2.5">
+            <footer className="border-t border-slate-200 bg-slate-50 px-3 py-2.5 max-lg:hidden">
               {liveAddress ? (
                 <>
                   <div className="flex items-center gap-1.5">
@@ -2543,6 +2599,41 @@ export default function Editor() {
             </footer>
           </aside>
         </div>
+
+        <nav aria-label="Panels" className="flex shrink-0 border-t border-slate-200 bg-white lg:hidden">
+          {(
+            [
+              ["pages", "Pages"],
+              ["add", "Add"],
+              ["block", "Block"],
+              ["theme", "Theme"],
+              ["blocky", "Blocky"],
+            ] as const
+          ).map(([name, label]) => {
+            const ofSide = name !== "pages" && name !== "add";
+            const open = ofSide ? sheet === "side" && tab === name : sheet === name;
+            return (
+              <button
+                key={name}
+                aria-expanded={open}
+                // The one that's up goes away again, to see the whole page.
+                onClick={() => {
+                  if (ofSide) setTab(name);
+                  setSheet(open ? null : ofSide ? "side" : name);
+                }}
+                className={`relative flex min-w-0 flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[11px] font-medium transition ${
+                  open ? "bg-indigo-50 text-indigo-700" : "text-slate-600"
+                }`}
+              >
+                {name === "blocky" ? <BlockyFace size={20} /> : <PanelIcon name={name} />}
+                {label}
+                {name === "block" && selected && !open && (
+                  <span className="absolute left-1/2 top-1.5 ml-2 h-2 w-2 rounded-full bg-indigo-600" />
+                )}
+              </button>
+            );
+          })}
+        </nav>
         </>
         )}
       </div>
@@ -2619,9 +2710,38 @@ function blockLabel(block: Block): string {
   return trimmed || blockDef(block.type).name;
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** A side panel where there's no room for sides: the lower half of a phone. */
+const SHEET = "max-md:order-last max-md:h-[55%] max-md:w-full max-md:border-x-0 max-md:border-t";
+
+/** The top of a panel that can be put away. On a wide screen they're always there, so it isn't. */
+function SheetBar({ title, onClose }: { title: string; onClose: () => void }) {
   return (
-    <div className="border-b border-slate-100 p-3">
+    <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-slate-200 bg-white py-0.5 pl-3 pr-1 lg:hidden">
+      <span className="text-sm font-semibold">{title}</span>
+      <button
+        onClick={onClose}
+        aria-label={`Close ${title}`}
+        className="grid h-10 w-11 place-items-center rounded-md text-slate-600 transition hover:bg-slate-100"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+          <path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+function Section({
+  title,
+  className = "",
+  children,
+}: {
+  title: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`border-b border-slate-100 p-3 ${className}`}>
       <h2 className="mb-2 truncate text-[11px] font-semibold uppercase tracking-wide text-slate-400">
         {title}
       </h2>
@@ -2644,6 +2764,48 @@ function TurnArrow({ forward }: { forward?: boolean }) {
       strokeLinejoin="round"
     >
       <path d="M5.5 3 2.5 6l3 3M2.5 6h7a3.75 3.75 0 0 1 0 7.5H6" />
+    </svg>
+  );
+}
+
+/** Stands in for the word "Preview" where there isn't room for it. */
+function Eye() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className="h-4.5 w-4.5 sm:hidden"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    >
+      <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" />
+      <circle cx="8" cy="8" r="2" />
+    </svg>
+  );
+}
+
+const PANEL_ICONS = {
+  pages: "M5 2.5h5.5L14 6v9.5H5zM10.5 2.5V6H14M3 5v12.5h8.5",
+  add: "M10 4v12M4 10h12",
+  block: "M3.5 4.5h13v11h-13zM3.5 8.5h13",
+  theme: "M10 3.5c3 3.3 4.5 5.6 4.5 7.8a4.5 4.5 0 0 1-9 0c0-2.2 1.5-4.5 4.5-7.8Z",
+};
+
+function PanelIcon({ name }: { name: keyof typeof PANEL_ICONS }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      aria-hidden="true"
+      className="h-5 w-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={PANEL_ICONS[name]} />
     </svg>
   );
 }
@@ -2689,7 +2851,7 @@ function ToolbarIcon({
         disabled={disabled}
         aria-label={title}
         aria-pressed={pressed}
-        className={`grid h-8 w-8 place-items-center rounded-md transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-30 ${
+        className={`grid h-8 w-8 place-items-center rounded-md transition hover:bg-slate-100 pointer-coarse:h-9 disabled:cursor-not-allowed disabled:opacity-30 ${
           pressed ? "bg-indigo-50 text-indigo-700" : "text-slate-600"
         }`}
       >
@@ -2717,7 +2879,7 @@ function ActionBtn({
       <button
         onClick={onClick}
         disabled={disabled}
-        className={`flex-1 rounded border px-1 py-1 text-[10px] font-medium transition disabled:cursor-not-allowed disabled:opacity-30 ${
+        className={`flex-1 rounded border px-1 py-1 text-[10px] font-medium transition pointer-coarse:py-2.5 pointer-coarse:text-xs disabled:cursor-not-allowed disabled:opacity-30 ${
           danger
             ? "border-rose-200 text-rose-600 hover:bg-rose-50"
             : "border-slate-200 text-slate-600 hover:bg-slate-50"
@@ -2744,7 +2906,7 @@ function IconBtn({
     <Tip label={title}>
       <button
         onClick={onClick}
-        className={`grid h-4 w-4 place-items-center rounded text-[10px] ${
+        className={`grid h-4 w-4 place-items-center rounded text-[10px] pointer-coarse:h-8 pointer-coarse:w-8 pointer-coarse:text-sm ${
           danger ? "text-rose-500 hover:bg-rose-100" : "text-slate-500 hover:bg-slate-200"
         }`}
       >

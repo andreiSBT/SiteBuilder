@@ -62,6 +62,9 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
   const show = useCallback(
     (label: string, rect: DOMRect) => {
       clear();
+      // A finger has nothing to hover with, so the bubble would only turn up
+      // under it, after the press, and stay.
+      if (!window.matchMedia("(hover: hover)").matches) return;
       timer.current = window.setTimeout(() => {
         setBubble({ label, rect });
       }, DELAY);

@@ -341,7 +341,7 @@ function SiteCard({
       </button>
 
       {actions && (
-        <div className="absolute right-2 top-2 hidden gap-1 rounded-md bg-white/90 p-1 shadow-sm backdrop-blur group-focus-within:flex group-hover:flex">
+        <div className="absolute right-2 top-2 hidden gap-1 rounded-md bg-white/90 p-1 shadow-sm backdrop-blur group-focus-within:flex group-hover:flex pointer-coarse:flex">
           {actions}
         </div>
       )}
@@ -364,7 +364,7 @@ function CardAction({
     <Tip label={title}>
       <button
         onClick={onClick}
-        className={`grid h-6 w-6 place-items-center rounded text-xs transition ${
+        className={`grid h-6 w-6 place-items-center rounded text-xs transition pointer-coarse:h-9 pointer-coarse:w-9 pointer-coarse:text-base ${
           danger ? "text-rose-500 hover:bg-rose-50" : "text-slate-600 hover:bg-slate-100"
         }`}
       >

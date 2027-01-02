@@ -157,3 +157,14 @@ body {
    scrollbar had, or everything would shift sideways; the editor never had one. */
 html:has([aria-modal="true"]) { overflow: hidden; }
 html:has(.sb-home):has([aria-modal="true"]) { scrollbar-gutter: stable; }
+
+/* Pulling down in the editor would reload it. */
+html:has(.sb-editor) { overscroll-behavior: none; }
+
+@media (pointer: coarse) {
+  /* An iPhone zooms in on any box with smaller writing than this, and doesn't zoom back out. */
+  input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, .sb-rich { font-size: 16px; }
+  .sb-range { height: 14px; }
+  .sb-range::-webkit-slider-thumb { width: 24px; height: 24px; }
+  .sb-range::-moz-range-thumb { width: 22px; height: 22px; }
+}

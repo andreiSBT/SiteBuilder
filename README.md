@@ -216,6 +216,24 @@ that looked right and ignored every click.
 The toolbar keeps what's used all the time: undo, redo, phone size, Preview and Publish.
 Everything else is behind the dots, which get a red spot when there's a message waiting.
 
+### On a phone
+
+The panels either side of the page take 528 pixels, and a phone has about 390, so the page being
+edited used to get nothing. Under 1024px wide they come up one at a time instead, from a bar along
+the bottom: **Pages**, **Add**, **Block**, **Theme** and **Blocky**. On a tablet, or a phone on its
+side, the panel sits beside the page. On a phone held upright it takes the lower half, so you can
+watch a colour change while you change it. The X, or the same button again, puts it away. They're the
+same two `<aside>`s as on a wide screen, shown and hidden in CSS, and `sheet` in `Editor.tsx` says which.
+
+Tapping a block doesn't open its panel, because a tap is also how you start typing, and the page
+would halve under the keyboard. The **Block** button gets a dot instead.
+
+A finger can't hover, and a few things only turned up when something did: rename, copy and delete
+in the lists, and on your sites. They're always there on a touchscreen, and bigger. The toolbar for
+words goes *under* them on a phone, in two rows, because the phone puts its own Copy and Paste on
+top. Text boxes are 16px on a touchscreen, because an iPhone zooms in on anything smaller and
+stays there.
+
 **Pricing** on the home page has three plans, from `src/lib/plans.ts`. The window for getting one
 (`PlanDialog.tsx`) is laid out as a checkout, but there's nothing to pay with yet: you press
 **Get it** and it's yours for nothing. Anything a plan lists that isn't built says "Soon". Which

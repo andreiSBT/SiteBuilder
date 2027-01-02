@@ -139,7 +139,7 @@ export default function ColorPicker({
                 <button
                   type="button"
                   onClick={() => onChange(hex)}
-                  className={`h-4 w-4 rounded border transition hover:scale-110 ${
+                  className={`h-4 w-4 rounded border pointer-coarse:h-7 pointer-coarse:w-7 transition hover:scale-110 ${
                     value.toLowerCase() === hex ? "border-slate-900" : "border-slate-300"
                   }`}
                   style={{ background: hex }}
